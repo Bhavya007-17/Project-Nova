@@ -1,0 +1,245 @@
+# Drafted 2026-11-29 by llama3.2:3b (local, Ollama) with `nova eval --draft-negatives`.
+# Review: move the lines that are real chatter into negatives.yaml, then
+# `uv run python scripts/eval_layout.py splits`. This file is not part of the eval.
+model: llama3.2:3b
+candidates:
+- say: so what's up, been busy all week
+  kind: small talk
+- say: did you try that new food truck downtown?
+  kind: small talk
+- say: i'm so done with these exams
+  kind: small talk
+- say: my plants are finally thriving this month
+  kind: small talk
+- say: i'm thinking of taking that art class on friday
+  kind: small talk
+- say: has anyone seen the forecast for this weekend?
+  kind: small talk
+- say: just got back from a long walk at the park
+  kind: small talk
+- say: i'm craving something sweet, what's good?
+  kind: small talk
+- say: what's the plan for saturday night?
+  kind: small talk
+- say: my favorite show is on tonight
+  kind: small talk
+- say: i'm still trying to decide on a major
+  kind: small talk
+- say: laura said something funny at lunch today
+  kind: small talk
+- say: i'm starving, what's for dinner?
+  kind: small talk
+- say: my friend is coming over on sunday
+  kind: small talk
+- say: just got a great idea for a project
+  kind: small talk
+- say: do you like that new restaurant downtown?
+  kind: small talk
+- say: i'm feeling really stressed about this one assignment
+  kind: small talk
+- say: it's so nice to have a relaxing day off
+  kind: small talk
+- say: my dog is being such a good boy
+  kind: small talk
+- say: i see
+  kind: acknowledgements
+- say: i should probably make a grocery list
+  kind: thinking aloud
+- say: did i turn off the stove
+  kind: thinking aloud
+- say: i hate these shoes
+  kind: thinking aloud
+- say: why is it so quiet
+  kind: thinking aloud
+- say: okay so i need to...
+  kind: thinking aloud
+- say: what was the question again
+  kind: thinking aloud
+- say: i love that song
+  kind: thinking aloud
+- say: should i call them back
+  kind: thinking aloud
+- say: where's my pen
+  kind: thinking aloud
+- say: i'm so tired of...
+  kind: thinking aloud
+- say: i forgot my lunch
+  kind: thinking aloud
+- say: is it friday yet
+  kind: thinking aloud
+- say: i wish i had...
+  kind: thinking aloud
+- say: remember to pick up milk
+  kind: thinking aloud
+- say: stop thinking about that
+  kind: thinking aloud
+- say: okay so first
+  kind: thinking aloud
+- say: what's for dinner
+  kind: thinking aloud
+- say: maybe i should...
+  kind: thinking aloud
+- say: just one more thing
+  kind: thinking aloud
+- say: oh right
+  kind: thinking aloud
+- say: can't believe...
+  kind: thinking aloud
+- say: so what's going on
+  kind: thinking aloud
+- say: i need to...
+  kind: thinking aloud
+- say: i'll just go...
+  kind: thinking aloud
+- say: i'm so glad we could finally talk about this
+  kind: tv and video
+- say: No one's been more supportive than you
+  kind: tv and video
+- say: i don't know what i'd do without you
+  kind: tv and video
+- say: it's been a tough few weeks
+  kind: tv and video
+- say: i just want to be happy
+  kind: tv and video
+- say: i think we need to take a break
+  kind: tv and video
+- say: this is the worst part of me
+  kind: tv and video
+- say: you're the first person who really gets me
+  kind: tv and video
+- say: i'm just feeling really overwhelmed right now
+  kind: tv and video
+- say: i think we can make this work
+  kind: tv and video
+- say: i'm not sure if i can do this anymore
+  kind: tv and video
+- say: i just need someone to talk to
+  kind: tv and video
+- say: i've been feeling so alone lately
+  kind: tv and video
+- say: i think we're meant to be
+  kind: tv and video
+- say: i'm scared to let you go
+  kind: tv and video
+- say: i just want you to be happy
+  kind: tv and video
+- say: i don't know what's going on with me
+  kind: tv and video
+- say: i think i'm losing my grip
+  kind: tv and video
+- say: i just need some space
+  kind: tv and video
+- say: i'm so grateful for you
+  kind: tv and video
+- say: i don't know what the future holds
+  kind: tv and video
+- say: i think we're on the verge of something
+  kind: tv and video
+- say: i'm just trying to stay positive
+  kind: tv and video
+- say: i think we need to face our demons
+  kind: tv and video
+- say: i'm not sure what's real anymore
+  kind: tv and video
+- say: i just want to believe in us
+  kind: tv and video
+- say: hey, what's up
+  kind: phone calls
+- say: i'm running a little behind
+  kind: phone calls
+- say: can you believe the traffic
+  kind: phone calls
+- say: just got back from the store
+  kind: phone calls
+- say: i'm so hungry, have you eaten
+  kind: phone calls
+- say: this room is so small
+  kind: phone calls
+- say: i need to study, but my brain is blank
+  kind: phone calls
+- say: have you seen the new movie
+  kind: phone calls
+- say: i'm trying to focus, but there's so much noise
+  kind: phone calls
+- say: oh, you're still talking to me
+  kind: phone calls
+- say: sorry, what was that about the party
+  kind: phone calls
+- say: i don't think i can make it
+  kind: phone calls
+- say: i'm just really overwhelmed with school right now
+  kind: phone calls
+- say: can you turn it down a notch
+  kind: phone calls
+- say: i think i left my phone charger at home
+  kind: phone calls
+- say: i'm going to grab a snack from the kitchen
+  kind: phone calls
+- say: this conversation is so weird
+  kind: phone calls
+- say: i think i just spilled coffee on my shirt
+  kind: phone calls
+- say: can you keep it down, someone's trying to sleep
+  kind: phone calls
+- say: i love using instagram to keep up with friends and family
+  kind: talk about apps
+- say: have you tried using pinterest for organizing your ideas
+  kind: talk about apps
+- say: it's crazy how many websites are on the internet right now
+  kind: talk about apps
+- say: i'm obsessed with the new features on tiktok
+  kind: talk about apps
+- say: what's your favorite file manager on your computer
+  kind: talk about apps
+- say: i'm so glad i found that browser extension
+  kind: talk about apps
+- say: i've been meaning to organize my photos on google drive
+  kind: talk about apps
+- say: i love the new design on twitter
+  kind: talk about apps
+- say: you should totally check out that new podcast platform
+  kind: talk about apps
+- say: the way google maps works is so intuitive
+  kind: talk about apps
+- say: have you ever tried using a VPN
+  kind: talk about apps
+- say: i'm not sure how many tabs are too many
+  kind: talk about apps
+- say: i'm trying to cut back on my screen time
+  kind: talk about apps
+- say: i just spent hours browsing that online forum
+  kind: talk about apps
+- say: i'm not sure what my favorite app is yet
+  kind: talk about apps
+- say: the way wikipedia works is so cool
+  kind: talk about apps
+- say: i love how easy it is to use dropbox
+  kind: talk about apps
+- say: i'm trying to remember my password manager
+  kind: talk about apps
+- say: you should totally check out that new app
+  kind: talk about apps
+- say: the way youtube works is so convenient
+  kind: talk about apps
+- say: i'm so glad i found that online backup service
+  kind: talk about apps
+- say: i love how seamless the interface is
+  kind: talk about apps
+- say: okay so the lab is due friday
+  kind: study group
+- say: has anyone seen the syllabus yet?
+  kind: study group
+- say: i need to finish the assignment tonight
+  kind: study group
+- say: i don't get why we have to do so many labs
+  kind: study group
+- say: can you help me with this math problem?
+  kind: study group
+- say: i'm so behind on the reading
+  kind: study group
+- say: when's the last lab of the semester
+  kind: study group
+- say: i'm worried about the final exam
+  kind: study group
+- say: can i use the library to study
+  kind: study group

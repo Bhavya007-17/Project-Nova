@@ -56,6 +56,23 @@ def word_errors(reference: str, hypothesis: str) -> tuple[int, int]:
     return Levenshtein.distance(ref, hyp), len(ref)
 
 
+def matched(reference: str, hypothesis: str) -> frozenset[int]:
+    """Indices of reference words the hypothesis got right (an "equal" stretch of the word alignment)."""
+    ref, hyp = normalize(reference), normalize(hypothesis)
+    hits: set[int] = set()
+    for tag, r0, r1, _h0, _h1 in Levenshtein.opcodes(ref, hyp).as_list():
+        if tag == "equal":
+            hits.update(range(r0, r1))
+    return frozenset(hits)
+
+
+def repairs_breaks(reference: str, before: str, after: str) -> tuple[int, int]:
+    """What a corrector did to one utterance: (repairs, breaks). A repair is a reference word wrong before and right
+    after; a break is a reference word right before and wrong after."""
+    was, now = matched(reference, before), matched(reference, after)
+    return len(now - was), len(was - now)
+
+
 def corpus_wer(pairs: Iterable[tuple[str, str]]) -> float:
     errors = words = 0
     for reference, hypothesis in pairs:

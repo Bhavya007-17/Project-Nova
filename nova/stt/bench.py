@@ -34,7 +34,7 @@ from ..gate import WakeName, strip_wake
 from ..recordset import MANIFEST, Line, read_manifest
 from ..vad import FRAME, SAMPLE_RATE, EndpointRules, Endpointer, EnergyGate, Silero
 from ..vocab import Vocab, VocabFile
-from .wer import corpus_wer, word_errors
+from .wer import corpus_wer, normalize, repairs_breaks, word_errors
 
 CLIPPED_S = 0.25  # speech this close to the start of a file: the recorder began mid-word
 BACKENDS = ("parakeet", "sherpa")
@@ -312,6 +312,20 @@ class SetResult:
     heard: str  # Nova path + vocab fix-up: the text the gate and Tier 0 would get
     segments: tuple[str, ...]  # raw text of each decoded speech segment
     ms: tuple[float, ...]  # decode time of each segment
+    raw: str | None = None  # the segments joined, before the vocab fix-up (None: same as heard)
+
+
+def ack_phrases() -> frozenset[str]:
+    """What counts as a bare acknowledgement: config/lang/en.yaml's acks and yes words, normalized like WER."""
+    from .. import lang
+
+    return frozenset(" ".join(normalize(p)) for p in (*lang.phrases("clauses", "acks"), *lang.phrases("answers", "yes")))
+
+
+def is_bare_ack(text: str, acks: frozenset[str]) -> bool:
+    """A decode whose whole text is one acknowledgement ("Yeah.", "okay"): the invented-word failure."""
+    words = " ".join(normalize(text))
+    return bool(words) and words in acks
 
 
 @dataclass(frozen=True)
@@ -328,6 +342,9 @@ class SetScore:
     p50: float
     p95: float
     entity_misses: tuple[SetResult, ...]
+    bare_acks: int = 0  # decodes that were only an acknowledgement word, on lines that aren't one
+    repairs: int = 0  # vocab fix-up: reference words it made right
+    breaks: int = 0  # vocab fix-up: reference words it made wrong
 
 
 def score_set(results: Sequence[SetResult], aliases: Mapping[str, str], wake: WakeName) -> SetScore:
@@ -340,6 +357,8 @@ def score_set(results: Sequence[SetResult], aliases: Mapping[str, str], wake: Wa
         if wrong:
             misses.append(result)
     ms = [m for r in results for m in r.ms]
+    acks = ack_phrases()
+    fixes = [repairs_breaks(r.line.text, r.raw, r.heard) for r in results if r.raw is not None]
     return SetScore(
         items=len(results),
         entities=entities,
@@ -349,6 +368,10 @@ def score_set(results: Sequence[SetResult], aliases: Mapping[str, str], wake: Wa
         empty=sum(not text.strip() for r in results for text in r.segments),
         decodes=sum(len(r.segments) for r in results),
         silent_items=sum(not r.heard.strip() for r in results),
+        bare_acks=sum(is_bare_ack(text, acks) for r in results if not is_bare_ack(r.line.text, acks)
+                      for text in r.segments),
+        repairs=sum(f[0] for f in fixes),
+        breaks=sum(f[1] for f in fixes),
         wer=corpus_wer((r.line.text, r.heard) for r in results),
         p50=_pct(ms, 50),
         p95=_pct(ms, 95),
@@ -389,13 +412,21 @@ def find_set(folder: Path) -> list[tuple[Line, Path]]:
 def _print_score(score: SetScore, out) -> None:
     out(f"  app names wrong    {score.entity_errors} of {score.entities}")
     out(f"  wake name missed   {score.wake_misses} of {score.wake_items}")
-    out(f"  empty outputs      {score.empty} of {score.decodes} decodes ({score.silent_items} commands with no text)")
+    out(f"  empty outputs      {score.empty} of {score.decodes} decodes = {_rate(score.empty, score.decodes)}"
+        f" ({score.silent_items} commands with no text)")
+    out(f"  bare acks          {score.bare_acks} of {score.decodes} decodes = {_rate(score.bare_acks, score.decodes)}"
+        f"  (only \"yeah / okay / yes ...\" where the line wasn't one)")
+    out(f"  vocab fix-up       {score.repairs} words repaired, {score.breaks} broken")
     out(f"  WER                {100 * score.wer:.1f} %  (Nova path + vocab fix-up, case / punctuation normalized)")
     out(f"  decode             p50 {score.p50:.0f} ms · p95 {score.p95:.0f} ms  (n={score.decodes})")
     if score.entity_misses:
         out("  app names heard wrong:")
         for r in score.entity_misses:
             out(f"    {r.line.id} \"{r.line.text}\" -> \"{r.heard}\"")
+
+
+def _rate(part: int, whole: int) -> str:
+    return f"{100 * part / whole:.1f} %" if whole else "n/a"
 
 
 def run_set(folder: Path, backends: Sequence[str] = ("parakeet",), out=print) -> int:
@@ -426,8 +457,9 @@ def run_set(folder: Path, backends: Sequence[str] = ("parakeet",), out=print) ->
                 t = time.perf_counter()
                 texts.append(stt.transcribe(pcm))
                 ms.append((time.perf_counter() - t) * 1000)
-            heard = vocab.correct(" ".join(t for t in texts if t)).text
-            results.append(SetResult(line, heard, tuple(texts), tuple(ms)))
+            raw = " ".join(t for t in texts if t)
+            heard = vocab.correct(raw).text
+            results.append(SetResult(line, heard, tuple(texts), tuple(ms), raw))
         scores[name] = score_set(results, aliases, wake)
         _print_score(scores[name], out)
         del stt

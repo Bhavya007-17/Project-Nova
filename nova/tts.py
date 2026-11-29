@@ -1,4 +1,4 @@
-"""Text to a 16 kHz mono WAV with Windows' own SAPI voice (System.Speech, in every Windows; no new dependency).
+"""Text to a 16 kHz mono WAV with the system voice: Windows' SAPI (System.Speech) or macOS `say`; no new dependency.
 
 For the session replay (`nova eval --sessions --replay N`): the speech goes into a file, never the speakers.
 """
@@ -6,6 +6,7 @@ For the session replay (`nova eval --sessions --replay N`): the speech goes into
 from __future__ import annotations
 
 import subprocess
+import sys
 import wave
 from collections.abc import Sequence
 from pathlib import Path
@@ -38,6 +39,8 @@ def speak(lines: Sequence[str], wav: Path, *, pause_ms: int = 900, timeout: floa
 
     wav = Path(wav)
     wav.parent.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "darwin":
+        return _say(lines, wav, pause_ms=pause_ms, timeout=timeout)
     source = wav.with_suffix(".ssml")
     source.write_text(ssml(lines, pause_ms=pause_ms), encoding="utf-8")
     env = {**os.environ, "NOVA_TTS_WAV": str(wav.resolve()), "NOVA_TTS_SSML": str(source.resolve())}
@@ -49,3 +52,14 @@ def speak(lines: Sequence[str], wav: Path, *, pause_ms: int = 900, timeout: floa
         if f.getframerate() != SAMPLE_RATE or f.getnchannels() != 1:
             raise RuntimeError(f"SAPI wrote {f.getframerate()} Hz × {f.getnchannels()} channels, not 16 kHz mono")
         return f.getnframes() / SAMPLE_RATE
+
+
+def _say(lines: Sequence[str], wav: Path, *, pause_ms: int, timeout: float) -> float:
+    """macOS: `say` with a silence command after each line, straight to 16 kHz 16-bit little-endian WAV."""
+    text = "".join(f"{line} [[slnc {pause_ms}]] " for line in lines)
+    done = subprocess.run(["/usr/bin/say", "-o", str(wav), "--data-format=LEI16@16000", text],
+                          capture_output=True, text=True, timeout=timeout, check=False)
+    if done.returncode != 0 or not wav.exists():
+        raise RuntimeError((done.stderr or done.stdout or "no output").strip()[-400:])
+    with wave.open(str(wav), "rb") as f:
+        return f.getnframes() / f.getframerate()

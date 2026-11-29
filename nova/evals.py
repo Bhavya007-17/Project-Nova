@@ -45,6 +45,7 @@ from .brain.plan import (
 from .brain.rewrite import kind as rewrite_kind
 
 EVAL_FILE = paths.ROOT / "docs" / "eval" / "intents.yaml"
+NEGATIVES_FILE = paths.ROOT / "docs" / "eval" / "negatives.yaml"  # conversation that must not act
 REWRITE_KINDS = ("tone", "shorter", "expand", "grammar", "bullets", "translate")
 _SINGLE_AREA = {"left": "snap_left", "right": "snap_right", "top": "snap_top", "bottom": "snap_bottom",
                 "full": "maximize", "center": "center"}
@@ -453,8 +454,12 @@ class Case:
     tab: str | None = None
 
 
-def load_cases(catalog: Catalog, path: Path = EVAL_FILE) -> list[Case]:
+def load_cases(catalog: Catalog, path: Path = EVAL_FILE, negatives: Path | None = NEGATIVES_FILE) -> list[Case]:
+    """Positives from ``path``; negatives from ``path`` (older layout) and ``negatives``, on ``path``'s screen."""
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if negatives is not None and negatives.is_file():
+        extra = yaml.safe_load(negatives.read_text(encoding="utf-8")) or {}
+        data["negatives"] = [*(data.get("negatives") or []), *(extra.get("negatives") or [])]
     screen = data.get("screen") or {}
     front, open_apps, tab = screen.get("front"), tuple(screen.get("open") or ()), screen.get("tab")
     cases = []
@@ -550,7 +555,7 @@ def save(items: Sequence[Item], summary: Summary, path: Path, meta: Mapping[str,
 
 
 def main(*, model: str | None = None, device: str | None = None, tier1_only: bool = False, limit: int = 0,
-         misses: bool = True) -> int:
+         misses: bool = True, split: str | None = None, json_out: Path | None = None) -> int:
     from .governor import Choice
     from .say import _catalog_store, brain_parts
 
@@ -558,6 +563,12 @@ def main(*, model: str | None = None, device: str | None = None, tier1_only: boo
     catalog = store.current()
     router, tier1 = brain_parts(store)
     cases = load_cases(catalog)
+    if split and split != "all":
+        from .eval_child import row_id
+        from .eval_compare import split_ids
+
+        keep = split_ids(split)
+        cases = [c for c in cases if row_id(c.group, c.text) in keep]
     if limit:
         positives = [c for c in cases if c.group == "positive"][:limit]
         negatives = [c for c in cases if c.group == "negative"][: max(1, limit // 2)]
@@ -587,8 +598,8 @@ def main(*, model: str | None = None, device: str | None = None, tier1_only: boo
              f"{' (Tier 1 only)' if tier1_only else ' (Tier 0 → Tier 1)'}")
     print(report(summary, items, title=title, misses=misses))
     tag = picked.model.replace(":", "_").replace("/", "_")
-    save(items, summary, paths.LOGS / f"eval-{tag}-{picked.device}{'-t1' if tier1_only else ''}.jsonl",
-         {"model": picked.model, "device": picked.device, "tier1_only": tier1_only})
+    save(items, summary, json_out or paths.LOGS / f"eval-{tag}-{picked.device}{'-t1' if tier1_only else ''}.jsonl",
+         {"model": picked.model, "device": picked.device, "tier1_only": tier1_only, "split": split or "all"})
     correct = summary.accuracy >= 0.9
     print(f"target ≥ 90 % correct: {'met' if correct else 'NOT met'} ({summary.accuracy:.1%})")
     print(f"target < 1 % false actions: {'met' if summary.false_rate < 0.01 else 'NOT met'} by the router fed every "

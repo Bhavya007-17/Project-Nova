@@ -23,7 +23,7 @@ def test_eval_and_bench_dispatch(monkeypatch):
     assert cli.main(["eval", "--tier1", "--model", "qwen3.5:4b", "--device", "cpu", "--limit", "5"]) == 0
     assert cli.main(["bench-llm", "a:1b", "b:2b", "--devices", "gpu,arc", "--save"]) == 0
     assert seen[0] == ("eval", {"model": "qwen3.5:4b", "device": "cpu", "tier1_only": True, "limit": 5,
-                                "misses": True})
+                                "misses": True, "split": None, "json_out": None})
     assert seen[1] == ("bench", ("a:1b", "b:2b"), {"devices": ("gpu", "arc"), "cpu_cases": 40, "save": True})
 
 
@@ -103,5 +103,5 @@ def test_record_set_dispatch(monkeypatch):
     monkeypatch.setattr("nova.recordset.main", lambda **kw: seen.append(kw) or 0)
     assert cli.main(["record-set"]) == 0
     assert cli.main(["record-set", "--list", "--seconds", "5", "--device", "Jabra"]) == 0
-    assert seen == [{"list_only": False, "seconds": 4.0, "device": None},
-                    {"list_only": True, "seconds": 5.0, "device": "Jabra"}]
+    assert seen == [{"list_only": False, "seconds": 4.0, "device": None, "count": 30, "synth": False},
+                    {"list_only": True, "seconds": 5.0, "device": "Jabra", "count": 30, "synth": False}]
