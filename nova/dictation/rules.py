@@ -19,6 +19,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .. import lang
+
 # --- tokens ------------------------------------------------------------------------------------------------------
 
 _TOKEN = re.compile(
@@ -82,7 +84,7 @@ def _render(toks: list[Tok]) -> str:
 
 # --- vocabulary --------------------------------------------------------------------------------------------------
 
-_FILLERS = frozenset({"um", "umm", "uh", "uhh", "uhm", "er", "erm", "hmm", "hm", "mm", "mmm"})
+_FILLERS = lang.words("dictation", "fillers")  # config/lang/en.yaml
 _STUTTER = frozenset({"i", "the", "a", "an", "to", "and", "we", "it", "is", "of", "in", "on", "my", "so", "but", "you",
                       "he", "she", "they"})
 _NO_COMMA_AFTER = frozenset({

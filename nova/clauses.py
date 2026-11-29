@@ -23,6 +23,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from . import lang
+
 
 def _phrases(*items: str) -> tuple[tuple[str, ...], ...]:
     """Normalized word tuples, longest first, so "lets move on and" wins over "lets"."""
@@ -53,21 +55,11 @@ IMPERATIVE_VERBS: frozenset[str] = frozenset({
 FREE_TEXT_VERBS: frozenset[str] = frozenset({"type", "write", "search", "google", "dictate", "note", "say"})
 
 # Said only to be nice or to keep talking: never what he wants done.
-ACKS: tuple[tuple[str, ...], ...] = _phrases(
-    "great", "nice", "cool", "awesome", "perfect", "good", "sweet", "excellent", "wonderful", "amazing", "lovely",
-    "beautiful", "brilliant", "fantastic", "wow", "okay", "ok", "alright", "all right", "thanks", "thank you",
-    "thank you so much", "thanks a lot", "got it", "sounds good", "that works", "thats great", "good job",
-    "nice one", "yes", "yeah", "yep", "no", "right", "very good", "great job", "great work", "nice work",
-    "good work", "well done", "nicely done", "nice job",
-)
+ACKS: tuple[tuple[str, ...], ...] = _phrases(*lang.phrases("clauses", "acks"))  # config/lang/en.yaml
 
 # Leading words that carry the talk along, not the command. Every acknowledgement counts too ("great, now open X").
 DISCOURSE: tuple[tuple[str, ...], ...] = _phrases(
-    "lets move on and", "lets move on", "moving on", "once youre there", "once you are there", "when youre there",
-    "after that", "and then", "and now", "and also", "alright", "all right", "okay", "ok", "um", "uh", "uhm", "er",
-    "erm", "hmm", "mm", "so", "and", "then", "now", "also", "next", "well", "oh", "right", "yeah",
-    # What is left of a polite frame when he says it on its own ("go ahead", "let's move on"): never a command.
-    "go ahead",
+    *lang.phrases("clauses", "discourse"),
     *(" ".join(ack) for ack in ACKS),
 )
 
@@ -78,9 +70,7 @@ POLITE: tuple[tuple[str, ...], ...] = _phrases(
 )
 
 # Politeness and fillers at the end of a clause ("open the calculator too"). Free-text clauses keep theirs.
-TRAILING: tuple[tuple[str, ...], ...] = _phrases(
-    "for me", "please", "thanks", "thank you", "real quick", "okay", "ok", "too", "as well", "also",
-)
+TRAILING: tuple[tuple[str, ...], ...] = _phrases(*lang.phrases("clauses", "trailing"))
 
 # A clause boundary only where he said it (comma or not) and what follows starts like a request.
 _CONTINUATIONS: tuple[tuple[str, ...], ...] = _phrases(
