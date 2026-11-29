@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.12.*"
 
 [[package]]
@@ -119,13 +119,13 @@ dependencies = [
     { name = "rapidfuzz" },
     { name = "sherpa-onnx" },
     { name = "sounddevice" },
-    { name = "winrt-runtime" },
-    { name = "winrt-windows-foundation" },
-    { name = "winrt-windows-foundation-collections" },
-    { name = "winrt-windows-globalization" },
-    { name = "winrt-windows-graphics-imaging" },
-    { name = "winrt-windows-media-ocr" },
-    { name = "winrt-windows-storage-streams" },
+    { name = "winrt-runtime", marker = "sys_platform == 'win32'" },
+    { name = "winrt-windows-foundation", marker = "sys_platform == 'win32'" },
+    { name = "winrt-windows-foundation-collections", marker = "sys_platform == 'win32'" },
+    { name = "winrt-windows-globalization", marker = "sys_platform == 'win32'" },
+    { name = "winrt-windows-graphics-imaging", marker = "sys_platform == 'win32'" },
+    { name = "winrt-windows-media-ocr", marker = "sys_platform == 'win32'" },
+    { name = "winrt-windows-storage-streams", marker = "sys_platform == 'win32'" },
 ]
 
 [package.dev-dependencies]
@@ -147,13 +147,13 @@ requires-dist = [
     { name = "rapidfuzz", specifier = ">=3.14" },
     { name = "sherpa-onnx", specifier = ">=2.0.1,<2.1" },
     { name = "sounddevice", specifier = ">=0.5.6" },
-    { name = "winrt-runtime", specifier = ">=4.2.0" },
-    { name = "winrt-windows-foundation", specifier = ">=4!10.0.28000.2957" },
-    { name = "winrt-windows-foundation-collections", specifier = ">=4!10.0.28000.2957" },
-    { name = "winrt-windows-globalization", specifier = ">=4!10.0.28000.2957" },
-    { name = "winrt-windows-graphics-imaging", specifier = ">=4!10.0.28000.2957" },
-    { name = "winrt-windows-media-ocr", specifier = ">=4!10.0.28000.2957" },
-    { name = "winrt-windows-storage-streams", specifier = ">=4!10.0.28000.2957" },
+    { name = "winrt-runtime", marker = "sys_platform == 'win32'", specifier = ">=4.2.0" },
+    { name = "winrt-windows-foundation", marker = "sys_platform == 'win32'", specifier = ">=4!10.0.28000.2957" },
+    { name = "winrt-windows-foundation-collections", marker = "sys_platform == 'win32'", specifier = ">=4!10.0.28000.2957" },
+    { name = "winrt-windows-globalization", marker = "sys_platform == 'win32'", specifier = ">=4!10.0.28000.2957" },
+    { name = "winrt-windows-graphics-imaging", marker = "sys_platform == 'win32'", specifier = ">=4!10.0.28000.2957" },
+    { name = "winrt-windows-media-ocr", marker = "sys_platform == 'win32'", specifier = ">=4!10.0.28000.2957" },
+    { name = "winrt-windows-storage-streams", marker = "sys_platform == 'win32'", specifier = ">=4!10.0.28000.2957" },
 ]
 
 [package.metadata.requires-dev]
