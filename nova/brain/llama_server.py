@@ -35,7 +35,8 @@ from typing import Any
 
 from .. import paths
 from ..governor import ALL_LAYERS, GB
-from .llm import DEFAULT_URL, NUM_CTX, SAMPLING, LLMCancelled, LLMError, Loaded, Ollama, Reply
+from . import store
+from .llm import CONNECT_S, DEFAULT_URL, NUM_CTX, SAMPLING, LLMCancelled, LLMError, Loaded, Ollama, Reply
 
 _log = logging.getLogger(__name__)
 
@@ -68,9 +69,13 @@ def gguf_path(modelfile: str) -> str | None:
 
 
 def server_args(exe: Path, gguf: str, *, port: int, ctx: int = NUM_CTX, layers: int = ALL_LAYERS) -> list[str]:
-    """One slot, loopback only, no web UI, no network, no vision projector. Nova renders the chat template itself."""
+    """One slot, loopback only, no web UI, no network, no vision projector. Nova renders the chat template itself.
+    ``--no-mmap``: one sequential read instead of paging the mapped file onto the GPU; ``-fit off``: Nova already
+    chose the layers and the context (fix F1: ready in ~3.7 s on AC instead of 7.8-9.6 s; ~0.5 GB more private RAM
+    while loading)."""
     return [str(exe), "-m", gguf, "--host", "127.0.0.1", "--port", str(port), "--no-webui", "--offline",
-            "-c", str(ctx), "-np", "1", "-ngl", str(layers), "-fa", "auto", "--no-jinja", "--chat-template", "chatml"]
+            "-c", str(ctx), "-np", "1", "-ngl", str(layers), "-fa", "auto", "--no-jinja", "--chat-template", "chatml",
+            "--no-mmap", "-fit", "off"]
 
 
 def server_env(lib: Path, base: Mapping[str, str] | None = None, *, gpu: bool = True) -> dict[str, str]:
@@ -427,7 +432,11 @@ _shared: LlamaServer | None = None
 _shared_lock = threading.Lock()
 _FILES: dict[str, tuple[str | None, int]] = {}  # model -> (its GGUF, bytes), as Ollama's store has it
 _VIA_OLLAMA: set[str] = set()  # models this process has had Ollama serve (chat templates, loads, fallbacks)
-_UNLOAD_S = 2.0  # asking Ollama to drop its copy before the child starts: best effort, never longer than this
+_UNLOAD_S = 2.0  # how long the background drop waits for Ollama to answer (best effort)
+
+
+def _in_background(job: Callable[[], None]) -> None:
+    threading.Thread(target=job, name="nova-ollama-drop", daemon=True).start()
 
 
 def shared() -> LlamaServer:
@@ -448,26 +457,35 @@ class LlamaClient(Ollama):
     (auto = llama-server, Ollama when it can't run · ollama · llama-server = no fallback)."""
 
     def __init__(self, url: str = DEFAULT_URL, server: Any = None, runtime: Callable[[], str] = lambda: "auto", *,
-                 files: dict[str, tuple[str | None, int]] | None = None, via_ollama: set[str] | None = None) -> None:
+                 files: dict[str, tuple[str | None, int]] | None = None, via_ollama: set[str] | None = None,
+                 background: Callable[[Callable[[], None]], None] = _in_background) -> None:
         """``via_ollama``: the models Ollama has served for this client and its siblings — the only rows of
         Ollama's list that count as loaded (outside ``ollama`` mode), so a model Ollama holds for someone else
-        never passes for the child's."""
+        never passes for the child's. ``background``: runs the ask-Ollama-to-drop-its-copy job off the request."""
         super().__init__(url)
         self._server = server if server is not None else shared()
         self._runtime = runtime
         self._files = files if files is not None else {}
         self._via_ollama = via_ollama if via_ollama is not None else set()
+        self._background = background
 
     @property
     def server(self) -> Any:
         return self._server
 
     def sibling(self) -> LlamaClient:
-        return LlamaClient(self.url, self._server, self._runtime, files=self._files, via_ollama=self._via_ollama)
+        return LlamaClient(self.url, self._server, self._runtime, files=self._files, via_ollama=self._via_ollama,
+                           background=self._background)
 
     def _file(self, model: str) -> tuple[str | None, int]:
+        """The model's GGUF and its bytes: from Ollama's store on disk, else from ``show`` (fix F1: the store works
+        with the Ollama app quit)."""
         known = self._files.get(model)
         if known is None:
+            local = store.resolve(model)
+            if local is not None:
+                known = self._files[model] = (local.model, local.size)
+                return known
             gguf = gguf_path(str(self.show(model).get("modelfile", "")))
             try:
                 size = os.path.getsize(gguf) if gguf else 0
@@ -557,10 +575,18 @@ class LlamaClient(Ollama):
             super().unload(model, timeout)
 
     def _drop_from_ollama(self, model: str) -> None:
-        """Before the child loads ``model``: Ollama's copy goes (best effort — it may hold none, or not be running)."""
+        """As the child loads ``model``: Ollama's copy goes, in the background (best effort — it may hold none, or
+        not be running). Never on the request: a quit Ollama costs a connect timeout, a running one a round trip;
+        the unload (~0.2 s) ends long before the child reaches the GPU (~1.2 s in)."""
         self._via_ollama.discard(model)
-        conn = http.client.HTTPConnection(self._host, self._port, timeout=_UNLOAD_S)
+        self._background(lambda: self._unload_ollamas_copy(model))
+
+    def _unload_ollamas_copy(self, model: str) -> None:
+        conn = http.client.HTTPConnection(self._host, self._port, timeout=CONNECT_S)
         try:
+            conn.connect()
+            if conn.sock is not None:
+                conn.sock.settimeout(_UNLOAD_S)
             conn.request("POST", "/api/generate", body=json.dumps({"model": model, "keep_alive": 0}).encode("utf-8"),
                          headers={"Content-Type": "application/json"})
             conn.getresponse().read()

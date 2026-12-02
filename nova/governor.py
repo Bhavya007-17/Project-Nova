@@ -18,6 +18,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from .brain import store
+from .brain.store import Local
 from .config import Llm
 
 _log = logging.getLogger(__name__)
@@ -95,7 +97,10 @@ def nvml_free_gb() -> float | None:
 
 class Governor:
     def __init__(self, client: Client, settings: Callable[[], Llm], *,
-                 vram: Callable[[], float | None] = nvml_free_gb, clock: Callable[[], float] = time.monotonic) -> None:
+                 vram: Callable[[], float | None] = nvml_free_gb, clock: Callable[[], float] = time.monotonic,
+                 resolve: Callable[[str], Local | None] = store.resolve) -> None:
+        """``resolve``: a model's files from Ollama's store on disk."""
+        self._resolve = resolve
         self._client = client
         self._settings = settings
         self._vram = vram
@@ -120,9 +125,14 @@ class Governor:
             self._fresh_at = self._clock()
 
     def need_gb(self, model: str) -> float:
-        """What ``model`` takes on the GPU: as Ollama measured it once loaded, else its file + KV and buffers."""
+        """What ``model`` takes on the GPU: as Ollama measured it once loaded, else its file + KV and buffers. The
+        file is the store's model layer (no projector, no HTTP), else Ollama's list."""
         if model in self._measured:
             return self._measured[model]
+        if model not in self._sizes:
+            local = self._resolve(model)
+            if local is not None:
+                self._sizes[model] = local.size
         if model not in self._sizes:
             try:
                 self._sizes.update(self._client.models())

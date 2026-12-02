@@ -84,6 +84,24 @@ def test_need_comes_from_the_model_size_and_what_ollama_measured():
     assert governor(client=FakeClient()).need_gb("big:4b") > 3.3  # file size + KV / buffers
 
 
+def test_need_comes_from_the_store_without_asking_ollama():
+    from nova.brain.llm import LLMError
+    from nova.brain.store import Local
+
+    asked = []
+
+    class Down(FakeClient):
+        def models(self, timeout=3.0):
+            asked.append(1)
+            raise LLMError("Ollama isn't answering")
+
+    local = Local("big:4b", "m.gguf", None, int(2.5 * GB), "qwen35", "Q4_K_M")  # the model layer, no projector
+    g = Governor(Down(), lambda: LLM, vram=lambda: 6.0, clock=lambda: 0.0,
+                 resolve=lambda name: local if name == "big:4b" else None)
+    assert g.need_gb("big:4b") == round(2.5 * 1.1 + 0.4, 2) and not asked
+    assert g.need_gb("small:2b") == 4.0 and asked  # in neither: Ollama is asked, then a ~4B model is assumed
+
+
 def test_a_recent_choice_is_reused_without_asking_again():
     calls = []
     client = FakeClient()

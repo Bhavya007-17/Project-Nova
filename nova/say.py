@@ -23,6 +23,7 @@ from .brain.rewrite import Rewriter
 from .brain.brain import Command, handle
 from .brain.executor import Executor
 from .brain.llama_server import connect
+from .brain.llm import ollama_answers
 from .brain.router import Router, describe_handoff, running_apps
 from .actions.chrome import Chrome, ChromeHands
 from .brain.tier1 import Tier1
@@ -79,10 +80,27 @@ def _catalog_store() -> CatalogStore:
     return store
 
 
-def one_shot_runtime(runtime: str) -> str:
+def one_shot_runtime(runtime: str, ollama_up: Callable[[], bool]) -> str:
     """`nova say` is one command per process, and a llama-server child ends with its process: every run would load
-    the model again (7 s). Ollama keeps it loaded between runs, so ``auto`` means Ollama here."""
-    return "ollama" if runtime == "auto" else runtime
+    the model again (~4 s). Ollama keeps it loaded between runs, so ``auto`` means Ollama here — when it answers.
+    With the app quit, the child loads the GGUF from disk (fix F1). A forced runtime never probes."""
+    if runtime != "auto":
+        return runtime
+    return "ollama" if ollama_up() else "llama-server"
+
+
+_UP: dict[str, bool] = {}
+
+
+def _ollama_up(url: str) -> bool:
+    """Asked once per process (≤ 0.25 s, only when Tier 1 is reached): the answer holds for its one command."""
+    if url not in _UP:
+        _UP[url] = ollama_answers(url)
+    return _UP[url]
+
+
+def _one_shot(config: ConfigStore) -> Callable[[], str]:
+    return lambda: one_shot_runtime(config.settings.llm.runtime, lambda: _ollama_up(config.settings.ollama.url))
 
 
 def brain_parts(catalogs: CatalogStore, *, warming: Callable[[], None] = lambda: None,
@@ -91,7 +109,7 @@ def brain_parts(catalogs: CatalogStore, *, warming: Callable[[], None] = lambda:
     the model cold and waits for it to load. ``one_shot``: see ``one_shot_runtime``."""
     config = ConfigStore(paths.SETTINGS)
     config.load()
-    runtime = (lambda: one_shot_runtime(config.settings.llm.runtime)) if one_shot else         (lambda: config.settings.llm.runtime)
+    runtime = _one_shot(config) if one_shot else (lambda: config.settings.llm.runtime)
     client = connect(config.settings.ollama.url, runtime)
     governor = Governor(client, lambda: config.settings.llm)
     tier1 = Tier1(client, governor, lambda: config.settings.llm, catalogs.current, warming=warming)
@@ -149,12 +167,10 @@ def main(text: str, *, dry: bool = False, chrome_wait: float = 0.0) -> int:
     config.load()
     vocab = VocabFile(paths.VOCAB)
     cleaner = Cleaner(_tier1.governor, lambda: config.settings.llm, lambda: vocab.current().terms,
-                      client=lambda: connect(config.settings.ollama.url,
-                                             lambda: one_shot_runtime(config.settings.llm.runtime)),
+                      client=lambda: connect(config.settings.ollama.url, _one_shot(config)),
                       enabled=lambda: config.settings.dictation.cleanup, loader=_tier1.loader)
     rewriter = Rewriter(_tier1.governor, lambda: config.settings.llm,  # selected text rewritten (07e)
-                        client=lambda: connect(config.settings.ollama.url,
-                                               lambda: one_shot_runtime(config.settings.llm.runtime)),
+                        client=lambda: connect(config.settings.ollama.url, _one_shot(config)),
                         loader=_tier1.loader)
     history = History(paths.DICTATION_HISTORY)
     dictation = Dictation(None, cleaner, Target(store.current, chrome.chrome if chrome is not None else None),
