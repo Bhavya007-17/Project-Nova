@@ -30,8 +30,9 @@ from urllib.parse import urlsplit
 from ..actions.catalog import Catalog
 from ..config import Llm
 from ..governor import Choice, Governor
-from . import prompt
+from . import prompt, store
 from .llm import LLMCancelled, LLMError, Load, Loader, Ollama, Reply, load_options
+from .store import Local
 
 _log = logging.getLogger(__name__)
 
@@ -90,6 +91,18 @@ def dialect_for(info: Mapping[str, Any]) -> Dialect:
     if family.startswith("qwen"):
         return Dialect(raw=True, think_block="thinking" in capabilities)
     return Dialect(raw=False, think_block=False)
+
+
+def dialect_of(local: Local) -> Dialect:
+    """``dialect_for`` from the store's files: the same answer, no Ollama (GOTCHAS "Local LLM")."""
+    raw = local.family.startswith("qwen")
+    return Dialect(raw=raw, think_block=raw and local.thinking)
+
+
+def model_dialect(client: Any, model: str, *, resolve: Callable[[str], Local | None] = store.resolve) -> Dialect:
+    """How to talk to ``model``: from the store, else from Ollama's ``show`` (raises LLMError when it's down)."""
+    local = resolve(model)
+    return dialect_of(local) if local is not None else dialect_for(client.show(model))
 
 
 def chatml(messages: Sequence[Mapping[str, str]]) -> str:
@@ -175,7 +188,7 @@ class Tier1:
     def _dialect(self, model: str) -> Dialect:
         dialect = self._dialects.get(model)
         if dialect is None:
-            dialect = dialect_for(self._client.show(model))
+            dialect = model_dialect(self._client, model)
             self._dialects[model] = dialect
         return dialect
 
