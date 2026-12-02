@@ -133,6 +133,21 @@ memories aren't shared, this file is.
 - **qwen3.5 resumed from a cached prefix isn't bit-identical to a full re-read:** a near-tie flips (one eval
   negative: p(act) 0.38 / p(ignore) 0.29 cached, 0.32 / 0.36 re-read). Don't chase single-case eval diffs
   between runtimes; compare totals.
+- **Windows takes ~2 s to refuse a connect to a dead loopback port** (2,055 ms at a 3 s timeout, 261 ms at 0.25 s;
+  2026-12-01). With the Ollama app quit, every Tier 1 request paid it once per Ollama call. Nothing on a request's
+  path may call Ollama: the model files and their dialect come from Ollama's store on disk (`nova/brain/store.py`,
+  0.2–1.2 ms vs 260–700 ms for `/api/show`); the old Ollama copy is dropped in the background.
+- **llama-server cold start: `--no-mmap -fit off`** (`server_args`) took qwen3.5:4b from 7.8–9.6 s to 3.6–3.9 s
+  ready on AC, and 11.3–12.8 s to 4.6 s on battery (2026-12-01). The mapped file paged onto the GPU slowly; Nova
+  already sizes the layers itself, so the fit pass only cost time.
+- **The brain status is one disk check (~1 ms):** llama-server.exe, `lib/ollama/cuda_v13`, the store files, NVML.
+  Ollama is asked (0.25 s connect) only when the disk isn't enough. Offline → Tier 1 answers in ~1 ms with "Brain
+  offline", Tier 0 still runs (`nova/brain/status.py`).
+- **`llm.keep_alive: plugged`** = "24h" on AC, "10m" on battery (`GetSystemPowerStatus`, ~1 µs; `nova/power.py`).
+  The upkeep thread (15 s) also unloads the idle GPU model when free VRAM drops under `headroom_gb` (NVML ~7 µs;
+  the unload ~160 ms). Fusion itself takes only ~0.45 GB of VRAM next to the model.
+- **qwen3.5:2b on the CPU, cold: the child is ready in 2.0 s, then reading the static prefix takes ~22 s**; warm
+  asks ~1.2 s (2026-12-01). After the VRAM watch unloads the GPU model, the next request pays that once.
 
 ## Control anything (07c)
 - **Chromium builds its accessibility tree only when asked.** The first UIA snapshot of a Claude / Chrome / VS Code
