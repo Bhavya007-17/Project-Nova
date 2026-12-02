@@ -1,3 +1,4 @@
+import subprocess
 import time
 import urllib.error
 from pathlib import Path
@@ -277,10 +278,19 @@ def test_ollama_down_says_what_to_do():
     def fetch(url, timeout):
         raise urllib.error.URLError("refused")
 
-    check = doctor.check_ollama("http://127.0.0.1:11434", fetch=fetch)
+    check = doctor.check_ollama("http://127.0.0.1:11434", "ollama", fetch=fetch)
     assert not check.ok and "Ollama" in check.fix
     # Windows takes ~2 s to refuse a loopback connect, so "timed out" usually just means "not running".
     assert "not running" in check.detail
+
+
+def test_ollama_down_is_fine_when_nova_reads_the_models_from_disk():
+    def fetch(url, timeout):
+        raise urllib.error.URLError("refused")
+
+    for runtime in ("auto", "llama-server"):
+        check = doctor.check_ollama("http://127.0.0.1:11434", runtime, fetch=fetch)
+        assert check.ok and "not running" in check.detail and "not needed" in check.detail
 
 
 class FakeNvml:
@@ -403,19 +413,18 @@ def test_keyboard_hook_row():
     assert not blocked.ok and "Access is denied" in blocked.detail and "Nova" in blocked.fix
 
 
-def test_llm_models_pulled():
-    tags = {"models": [{"name": "qwen3.5:4b"}, {"name": "qwen3.5:2b-q4_K_M"}]}
-    ok = doctor.check_llm("http://127.0.0.1:11434", "qwen3.5:4b", "qwen3.5:2b-q4_K_M", fetch=lambda url, t: tags)
+def test_llm_models_come_from_the_store():
+    from nova.brain.store import Local
+
+    have = {"qwen3.5:4b", "qwen3.5:2b-q4_K_M"}
+
+    def resolve(name):
+        return Local(name, "m.gguf", None, 1, "qwen35", "Q4_K_M") if name in have else None
+
+    ok = doctor.check_llm("qwen3.5:4b", "qwen3.5:2b-q4_K_M", resolve=resolve)
     assert ok.ok and "GPU qwen3.5:4b" in ok.detail
-    missing = doctor.check_llm("http://127.0.0.1:11434", "gemma4:e2b", "qwen3.5:2b-q4_K_M", fetch=lambda url, t: tags)
+    missing = doctor.check_llm("gemma4:e2b", "qwen3.5:2b-q4_K_M", resolve=resolve)
     assert not missing.ok and "gemma4:e2b" in missing.detail and "ollama pull gemma4:e2b" in missing.fix
-
-
-def test_llm_check_without_ollama():
-    def fetch(url, timeout):
-        raise urllib.error.URLError("refused")
-
-    assert not doctor.check_llm("http://127.0.0.1:11434", "a:1b", "a:1b", fetch=fetch).ok
 
 
 def test_llm_runtime_check_says_which_runtime_answers():
@@ -426,3 +435,29 @@ def test_llm_runtime_check_says_which_runtime_answers():
     assert fallback.ok and fallback.detail.startswith("Ollama")
     forced = doctor.check_runtime("llama-server", None)
     assert not forced.ok and "llm.runtime: auto" in forced.fix
+
+
+def test_brain_check_says_the_brain_line_and_the_llama_server_build():
+    from nova.brain.status import UPDATED
+    from nova.events import BrainStatus
+
+    ready = doctor.check_brain(BrainStatus("ready", "llama-server from disk"), "version: 1 (74ade5274)")
+    assert ready.ok and ready.detail == "Brain ready (llama-server from disk) · llama-server version: 1 (74ade5274)"
+    by_ollama = doctor.check_brain(BrainStatus("ready", "Ollama"), None)
+    assert by_ollama.ok and by_ollama.detail == "Brain ready (Ollama)"
+    offline = doctor.check_brain(BrainStatus("offline", UPDATED), None)
+    assert not offline.ok and "simple commands still work" in offline.detail and offline.fix
+
+
+def test_llama_server_version_is_its_first_line():
+    def run(args, **kw):
+        assert args[1] == "--version"
+        return subprocess.CompletedProcess(args, 0, "", "version: 1 (74ade5274)\nbuilt with Clang 18.1.8\n")
+
+    assert doctor.llama_version(Path("C:/o/llama-server.exe"), run=run) == "version: 1 (74ade5274)"
+    assert doctor.llama_version(None) is None
+
+    def broken(args, **kw):
+        raise OSError("gone")
+
+    assert doctor.llama_version(Path("C:/o/llama-server.exe"), run=broken) is None

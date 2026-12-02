@@ -12,10 +12,13 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from ..events import (
+    BRAIN_OFFLINE,
+    BRAIN_SHORT,
     WARMING,
     AlwaysListeningChanged,
     Asking,
     BrainProgress,
+    BrainStatus,
     ClausesSkipped,
     CommandFinished,
     ConfigChanged,
@@ -108,6 +111,7 @@ class View:
     skipped: str = ""  # "Skipped: a, b…": what a stopped session queue won't run (until the next command)
     guide: str = ""  # guide mode: the ringed step ("2 · Click “Word wrap”")
     hint: str = ""  # guide mode: a nudge or what a wrong click did (the step stays)
+    told: bool = False  # the brain-offline note was shown in full since the status last changed (BRAIN_SHORT after)
 
     @property
     def accent(self) -> str:
@@ -393,8 +397,12 @@ def reduce(view: View, event: object) -> View:
     if isinstance(event, StepsChanged):
         steps = tuple(event.steps)
         return replace(view, steps=steps, step=max(0, min(event.active, len(steps) - 1)))
+    if isinstance(event, BrainStatus):
+        return replace(view, told=False) if event.state == "offline" else view
     if isinstance(event, CommandFinished):
         icon = "skill" if event.ok and event.skill else ("ok" if event.ok else "fail")
+        if not event.ok and event.detail == BRAIN_OFFLINE:  # said in full once per change, short after
+            return replace(view, result=BRAIN_SHORT if view.told else BRAIN_OFFLINE, icon=icon, told=True)
         return replace(view, result=event.detail, icon=icon)
     if isinstance(event, Asking):
         choices = tuple(event.choices[:MAX_CHOICES]) if event.kind == "clarify" else ()
