@@ -71,7 +71,8 @@ memories aren't shared, this file is.
   thread waits on the render thread while holding the GIL). Queued connections only.
 - The island hides when idle (0 frames) and warm-starts the D3D device at launch (first show otherwise ~165 ms).
 - **Screenshots don't see the island** (`WDA_EXCLUDEFROMCAPTURE`). Set `NOVA_CAPTURABLE=1` to check layouts, or use
-  `scripts/island_screenshots.py` (grabs Qt's own frames).
+  `scripts/island_screenshots.py` (grabs Qt's own frames). With `QT_QPA_PLATFORM=offscreen` it renders with nothing
+  on screen, but needs `QT_QPA_FONTDIR=C:/Windows/Fonts` too or every glyph is a box.
 - A `ScaleAnimator`'s `item.scale()` reads 1.0 from Python until the animator ends (it animates on the render
   thread). An offscreen `QQuickView` does run Animators: test the end value, not the middle.
 

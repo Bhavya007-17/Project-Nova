@@ -81,7 +81,7 @@ All triggers are on by default; each can be toggled in settings.
 - **Follow-up window:** for 8 s after any command that ran outside a session, commands don't need the name. Judged by when he started speaking.
 
 **Talk sessions** (the main way to use Nova hands-free)
-- **Open:** Copilot tap, "Nova" alone, or any "Nova, <command>". **Close:** a closing phrase ("that's all", "thanks, that's all", "stop listening"), a Copilot tap, Esc, or 30 s with no accepted command (`session.idle_s`; the pill shrinks over the last 5 s).
+- **Open:** Copilot tap, "Nova" alone, or any "Nova, <command>". **Close:** a closing phrase ("that's all", "thanks, that's all", "stop listening"), a Copilot tap, Esc, or 30 s with no accepted command (`session.idle_s`).
 - Inside a session nothing needs the name, and every action class is allowed as if keyed — except while the speakers play or another app holds the mic (rule above). Risky actions still confirm (§14).
 - **Clause by clause.** The mic stays open while Nova acts. Every short pause (~300 ms) ends a piece of speech; that piece is split at its continuations ("and", "then", "now", "once you're there") into clauses, which run in order while he keeps talking. Only final text executes — partials stay display-only (§4).
 - **What happens to a clause.** Discourse words and polite frames come off first ("alright", "um", "now", "can you", "for me", "let's move on and"). Nothing left, or only an acknowledgement ("great", "nice, okay", "thank you") → dropped, no LLM. Then Tier 0. Then Tier 1, which may answer `ignore` → dropped silently. A low-confidence plan becomes a Clarify only when the clause was worded as a request; otherwise it is dropped silently too.
@@ -103,7 +103,7 @@ All triggers are on by default; each can be toggled in settings.
 - **Pinned:** Ctrl + Copilot keeps the island on screen between commands as a small status pill (dot: blue = always-listening on, grey = off); Ctrl + Copilot again unpins. Drag the pill to move the island — later drops appear there too; double-click = back to top-center. Neither the pin nor the spot survives a restart. Off hides it.
 - **Per state:**
   - Listening: waveform from mic level + live words (partials fade, finals settle).
-  - Session: the same pill kept open — waveform, rolling live words, a stop button; the step line appears under it while a clause runs.
+  - Session: no face of its own. Between clauses it shows Listening (the mic is open); each clause shows Thinking → Acting → Done / Error, then Listening again. A Copilot tap, Esc or "that's all" closes it.
   - Numbers / grid (§8.1): small numbered tags or a 3 × 3 grid drawn over the screen in a separate click-through window, also excluded from capture.
   - Thinking: small animated orb (cheap shader or gradient).
   - Acting: step line, e.g. "Chrome → Canvas → Today".

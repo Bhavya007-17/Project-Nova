@@ -46,4 +46,4 @@ dictation:
 
 # Talk sessions: tap Copilot or say "Nova" to open one; "that's all", a tap or Esc closes it.
 session:
-  idle_s: 30               # close after this long without a command (the pill shrinks over the last 5 s)
+  idle_s: 30               # close after this long without a command
