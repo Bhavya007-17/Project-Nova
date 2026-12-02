@@ -18,6 +18,7 @@ from __future__ import annotations
 import atexit
 import contextlib
 import ctypes
+import functools
 import http.client
 import json
 import logging
@@ -73,14 +74,59 @@ def gguf_path(modelfile: str) -> str | None:
     return None
 
 
-def server_args(exe: Path, gguf: str, *, port: int, ctx: int = NUM_CTX, layers: int = ALL_LAYERS) -> list[str]:
+def server_args(exe: Path, gguf: str, *, port: int, ctx: int = NUM_CTX, layers: int = ALL_LAYERS,
+                flags: Sequence[str] = ()) -> list[str]:
     """One slot, loopback only, no web UI, no network, no vision projector. Nova renders the chat template itself.
-    ``--no-mmap``: one sequential read instead of paging the mapped file onto the GPU; ``-fit off``: Nova already
-    chose the layers and the context (fix F1: ready in ~3.7 s on AC instead of 7.8-9.6 s; ~0.5 GB more private RAM
-    while loading)."""
+    ``flags``: the load flags this build takes (``server_flags``)."""
     return [str(exe), "-m", gguf, "--host", "127.0.0.1", "--port", str(port), "--no-webui", "--offline",
             "-c", str(ctx), "-np", "1", "-ngl", str(layers), "-fa", "auto", "--no-jinja", "--chat-template", "chatml",
-            "--no-mmap", "-fit", "off"]
+            *flags]
+
+
+def _offers(help_text: str, flag: str) -> bool:
+    return re.search(rf"{re.escape(flag)}(?![-\w])", help_text) is not None
+
+
+def load_flags(help_text: str) -> tuple[str, ...]:
+    """Read the file without memory-mapping it, and keep the layers and context Nova chose (``-fit off``): ready in
+    ~2.4-3.0 s on AC instead of 5.3 s (0.40.19) or 7.8-9.6 s (0.30.10). The spelling moved between builds: 0.30.10
+    takes ``--no-mmap``, 0.40.19 only ``--load-mode`` (DirectIO measured ~0.5 s faster than a plain read). A flag the
+    build doesn't list is left out — an unknown flag stops llama-server before it starts."""
+    flags: list[str] = []
+    if _offers(help_text, "--load-mode"):
+        flags += ["-lm", "dio" if re.search(r"^\s*- dio:", help_text, re.MULTILINE) else "none"]
+    elif _offers(help_text, "--no-mmap"):
+        flags.append("--no-mmap")
+    if _offers(help_text, "--fit"):
+        flags += ["-fit", "off"]
+    return tuple(flags)
+
+
+HELP_TIMEOUT_S = 5.0
+
+
+def server_flags(exe: Path) -> tuple[str, ...]:
+    """``load_flags`` for this llama-server, from its ``--help`` (~80 ms), asked once per build: an Ollama update
+    replaces the file, so a new size or time asks again."""
+    try:
+        stat = exe.stat()
+    except OSError:
+        return ()
+    return _flags_of(str(exe), stat.st_mtime_ns, stat.st_size)
+
+
+@functools.lru_cache(maxsize=4)
+def _flags_of(exe: str, _mtime_ns: int, _size: int) -> tuple[str, ...]:
+    try:
+        out = subprocess.run([exe, "--help"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", timeout=HELP_TIMEOUT_S,
+                             creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError) as error:
+        _log.info("llama-server --help failed (%s): it starts with its own load defaults", error)
+        return ()
+    flags = load_flags(f"{out.stdout}\n{out.stderr}")
+    _log.info("llama-server load flags: %s", " ".join(flags) or "none")
+    return flags
 
 
 def server_env(lib: Path, base: Mapping[str, str] | None = None, *, gpu: bool = True) -> dict[str, str]:
@@ -317,7 +363,8 @@ class LlamaServer:
                 self._kill()
                 port = self._free_port()
                 try:
-                    self._proc = self._spawn(server_args(self._exe, gguf, port=port, ctx=ctx, layers=layers),
+                    self._proc = self._spawn(server_args(self._exe, gguf, port=port, ctx=ctx, layers=layers,
+                                                         flags=server_flags(self._exe)),
                                              server_env(self._exe.parent, gpu=layers > 0))
                 except OSError as error:  # broken like a child that died: auto falls back to Ollama
                     self._broken = f"llama-server couldn't start: {error}"

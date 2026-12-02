@@ -4,6 +4,7 @@ No real llama-server here: a fake process, a fake clock, and one small HTTP serv
 llama-server."""
 
 import json
+import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -20,10 +21,13 @@ from nova.brain.llama_server import (
     completion_body,
     connect,
     keep_alive_s,
+    load_flags,
     reply_of_completion,
     server_args,
     server_env,
+    server_flags,
 )
+from nova.brain import llama_server
 from nova.brain.llm import SAMPLING, LLMCancelled, LLMError, Loaded, Ollama, Reply, ollama_answers
 
 EXE = Path("C:/o/llama-server.exe")
@@ -40,13 +44,73 @@ def test_keep_alive_in_seconds(text, seconds):
 
 
 def test_cpu_choice_starts_the_server_without_gpu_layers_or_the_cuda_backend():
-    joined = " ".join(server_args(EXE, GGUF, port=5001, layers=0))
+    joined = " ".join(server_args(EXE, GGUF, port=5001, layers=0, flags=("-lm", "dio", "-fit", "off")))
     assert "-ngl 0" in joined and "--port 5001" in joined and "--host 127.0.0.1" in joined
-    # read the file in one pass (no mmap) and keep Nova's own layers and context (no fit): ready in ~3.7 s, not 8-10
-    assert "--no-mmap" in joined and "-fit off" in joined
+    assert joined.endswith("-lm dio -fit off")  # the build's own load flags go last
     env = server_env(Path("C:/o"), {"PATH": "C:/Windows"}, gpu=False)
     assert "GGML_BACKEND_PATH" not in env and "cuda" not in env["PATH"]
     assert env["PATH"].split(";")[0].replace("\\", "/") == "C:/o"
+
+
+# Trimmed from `llama-server --help` of the build Ollama 0.40.19 ships (1.0.0-dev, 52f6e0247) ...
+HELP_LOAD_MODE = """\
+-lm,   --load-mode MODE                 model loading mode (default: auto)
+                                        - auto: mmap, unless a device does not support it
+                                        - none: no special loading mode
+                                        - mmap: memory-map model (if mmap disabled, slower load but may reduce
+                                        pageouts if not using mlock)
+                                        - dio: use DirectIO if available
+-fit,  --fit [on|off]                   whether to adjust unset arguments to fit in device memory ('on' or
+-fitt, --fit-target MiB0,MiB1,MiB2,...
+"""
+# ... and an older build that takes --no-mmap (Ollama 0.30.10's did; this text is made up).
+HELP_NO_MMAP = """\
+--mmap, --no-mmap                       whether to memory-map model
+-fit,  --fit [on|off]                   whether to adjust unset arguments to fit in device memory
+"""
+
+
+@pytest.mark.parametrize(("help_text", "flags"), [
+    (HELP_LOAD_MODE, ("-lm", "dio", "-fit", "off")),  # DirectIO: ready 2.4-3.0 s vs 2.9-3.1 s plain, 5.3 s mmap
+    (HELP_LOAD_MODE.replace("- dio: use DirectIO if available\n", ""), ("-lm", "none", "-fit", "off")),
+    (HELP_NO_MMAP, ("--no-mmap", "-fit", "off")),
+    ("-fitt, --fit-target MiB\n-fitc, --fit-ctx N\n", ()),  # --fit-* alone isn't --fit
+    ("", ()),  # an unknown build starts with its own defaults rather than not at all
+])
+def test_load_flags_follow_what_the_build_offers(help_text, flags):
+    assert load_flags(help_text) == flags
+
+
+def test_server_flags_ask_each_build_once(tmp_path, monkeypatch):
+    calls = []
+
+    def run(args, **_kwargs):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, HELP_LOAD_MODE, "")
+
+    monkeypatch.setattr(llama_server.subprocess, "run", run)
+    llama_server._flags_of.cache_clear()
+    exe = tmp_path / "llama-server.exe"
+    exe.write_bytes(b"build one")
+    assert server_flags(exe) == server_flags(exe) == ("-lm", "dio", "-fit", "off")
+    assert calls == [[str(exe), "--help"]]
+    exe.write_bytes(b"build two, after an Ollama update")
+    server_flags(exe)
+    assert len(calls) == 2
+    assert server_flags(tmp_path / "missing.exe") == ()
+    llama_server._flags_of.cache_clear()
+
+
+def test_server_flags_are_empty_when_help_fails(tmp_path, monkeypatch):
+    def run(args, **_kwargs):
+        raise subprocess.TimeoutExpired(args, 5)
+
+    monkeypatch.setattr(llama_server.subprocess, "run", run)
+    llama_server._flags_of.cache_clear()
+    exe = tmp_path / "llama-server.exe"
+    exe.write_bytes(b"hangs")
+    assert server_flags(exe) == ()
+    llama_server._flags_of.cache_clear()
 
 
 def test_completion_body_is_greedy_cached_and_schema_bound():
@@ -143,6 +207,18 @@ def test_cpu_model_reports_no_vram():
     rig = Rig()
     rig.ensure("qwen:2b", layers=0)
     assert rig.server.rows()[0].vram == 0 and "-ngl 0" in " ".join(rig.spawned[0])
+
+
+def test_the_child_starts_with_the_load_flags_its_build_offers(tmp_path, monkeypatch):
+    monkeypatch.setattr(llama_server.subprocess, "run",
+                        lambda args, **_kw: subprocess.CompletedProcess(args, 0, HELP_LOAD_MODE, ""))
+    llama_server._flags_of.cache_clear()
+    exe = tmp_path / "llama-server.exe"
+    exe.write_bytes(b"0.40.19")
+    rig = Rig(exe=exe)
+    rig.ensure()
+    assert " ".join(rig.spawned[0]).endswith("-lm dio -fit off") and "--no-mmap" not in rig.spawned[0]
+    llama_server._flags_of.cache_clear()
 
 
 def test_another_model_replaces_the_one_running():

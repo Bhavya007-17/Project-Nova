@@ -22,7 +22,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from . import paths
-from .brain.llama_server import gguf_path, server_args, server_env
+from .brain.llama_server import gguf_path, server_args, server_env, server_flags
 from .brain.llm import LLMError, Ollama
 from .brain.router import Router
 from .brain.tier1 import Tier1
@@ -445,7 +445,8 @@ def _server_round(gguf: str, static: str, raws: Sequence[str]) -> list[RuntimeRo
     exe = _LIB / "llama-server.exe"
     log = (paths.LOGS / "bench-llama-server.log").open("w", encoding="utf-8")
     began = time.perf_counter()
-    proc = subprocess.Popen(server_args(exe, gguf, port=SERVER_PORT), env=server_env(_LIB), stdout=log, stderr=subprocess.STDOUT,
+    proc = subprocess.Popen(server_args(exe, gguf, port=SERVER_PORT, flags=server_flags(exe)), env=server_env(_LIB),
+                            stdout=log, stderr=subprocess.STDOUT,
                             creationflags=subprocess.CREATE_NO_WINDOW)
     try:
         while True:
