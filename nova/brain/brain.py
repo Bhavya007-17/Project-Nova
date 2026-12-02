@@ -53,6 +53,7 @@ from ..events import (
 )
 from ..governor import Governor
 from ..log import TraceLog
+from ..power import live, on_ac
 from ..state import CLARIFY_S, CONFIRM_S
 from . import meaning, task
 from .rewrite import Rewriter
@@ -64,6 +65,7 @@ from .prefetch import Prefetcher
 from .router import Router, Settled, describe_handoff, running_apps
 from .status import for_settings
 from .tier1 import Tier1
+from .upkeep import Upkeep
 
 _log = logging.getLogger(__name__)
 
@@ -301,8 +303,11 @@ def handle(
 class Brain:
     def __init__(self, bus: Bus, catalogs: CatalogStore, *, settings: Callable[[], Settings] = Settings,
                  trace: TraceLog | None = None, bridge: Bridge | None = None,
-                 terms: Callable[[], Sequence[str]] = tuple) -> None:
+                 terms: Callable[[], Sequence[str]] = tuple,
+                 ac: Callable[[], bool | None] = on_ac) -> None:
+        """``ac``: on AC power now (``llm.keep_alive: plugged``; fix F1)."""
         self._bus = bus
+        self._ac = ac
         self._catalogs = catalogs
         self._trace = trace
         self._settings = settings
@@ -320,14 +325,16 @@ class Brain:
         self._governor = Governor(client, lambda: settings().llm)
         # One brain status (fix F1): offline, Tier 1 answers at once with a note; the tray and the island say why.
         self.status = for_settings(settings, bus.publish)
-        self._status_stop = threading.Event()
-        self._status_thread = threading.Thread(target=self.status.watch, args=(self._status_stop,),
-                                               name="nova-brain-status", daemon=True)
         self._tier1 = Tier1(client, self._governor, self._llm, catalogs.current,
                             warming=lambda: bus.publish(BrainProgress("warming", WARMING)),
                             warmed=lambda: bus.publish(BrainProgress("thinking")), status=self.status)
         self._hands.pointer.meaning = meaning.asker(self._tier1)  # click by meaning (Stage 07d)
         self._hands.picker = task.model_picker(self._tier1)  # a task's next step (Stage 07d)
+        # Every 15 s: the VRAM watch, keep_alive: plugged across AC / battery, the status every 30 s (fix F1).
+        upkeep = Upkeep(self.status, self._governor, self._tier1, lambda: settings().llm.keep_alive, ac)
+        self._upkeep_stop = threading.Event()
+        self._upkeep_thread = threading.Thread(target=upkeep.run, args=(self._upkeep_stop,),
+                                               name="nova-brain-upkeep", daemon=True)
         self._router = Router(self._tier1, page=chrome.page_rows if chrome is not None else None,
                               numbers=lambda: self._hands.pointer.showing or self._hands.pointer.grid_on,
                               scrolling=lambda: self._hands.scroller.scrolling, buttons=self._hands.button_named)
@@ -365,14 +372,14 @@ class Brain:
         self._thread = threading.Thread(target=self._run, name="nova-brain", daemon=True)
 
     def start(self) -> None:
-        self._status_thread.start()
+        self._upkeep_thread.start()
         self._thread.start()
         self.dictation.start()
 
     def close(self, timeout: float = 3.0) -> None:
         for unsubscribe in self._unsubscribe:
             unsubscribe()
-        self._status_stop.set()
+        self._upkeep_stop.set()
         self._executor.cancel()
         self._router.abort()
         self._hands.stop.set()
@@ -392,9 +399,10 @@ class Brain:
                                    talk=event.talk, request=event.request, waited=event.waited))
 
     def _llm(self) -> Llm:
-        """The model settings Tier 1 and dictation cleanup use: while a talk session is open, the model stays."""
+        """The model settings Tier 1, dictation cleanup and rewrite use: while a talk session is open, the model
+        stays; ``keep_alive: plugged`` becomes a day on AC, 10 m on battery (GetSystemPowerStatus, ~µs)."""
         llm = self._settings().llm
-        return replace(llm, keep_alive=TALK_KEEP_ALIVE) if self._talk_open else llm
+        return replace(llm, keep_alive=TALK_KEEP_ALIVE) if self._talk_open else live(llm, self._ac())
 
     def _on_talk(self, event: TalkChanged) -> None:
         """Bus thread: only flags and background work here; the session context is the brain thread's."""

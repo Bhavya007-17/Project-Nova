@@ -111,6 +111,62 @@ def test_a_recent_choice_is_reused_without_asking_again():
     assert g.choose() == first and len(calls) == 1
 
 
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+def squeezed(free=0.5, loaded=True, idle_s=120.0):
+    """A governor with the GPU model chosen and loaded, then ``idle_s`` of quiet and ``free`` GB left."""
+    vram = [6.0]
+    clock = Clock()
+    client = FakeClient(loaded=[("big:4b", int(3.5 * GB), int(3.5 * GB))] if loaded else [])
+    g = Governor(client, lambda: LLM, vram=lambda: vram[0], clock=clock)
+    assert g.choose().device == "gpu"
+    clock.now += idle_s
+    vram[0] = free
+    return g, client, vram, clock
+
+
+def test_squeezed_vram_unloads_the_idle_gpu_model(caplog):
+    g, client, vram, clock = squeezed(free=0.5)
+    with caplog.at_level("INFO", logger="nova.governor"):
+        assert g.squeeze()
+    assert client.unloaded == ["big:4b"] and g.current is None
+    assert "GPU needed elsewhere: unloaded" in caplog.text
+    assert g.choose().device == "cpu"  # the next request picks afresh
+
+
+def test_room_left_keeps_the_model():
+    g, client, _vram, _clock = squeezed(free=1.5)  # headroom_gb 1.0
+    assert not g.squeeze() and client.unloaded == [] and g.current is not None
+
+
+def test_a_recent_request_keeps_the_model():
+    g, client, _vram, clock = squeezed(free=0.5, idle_s=5.0)
+    assert not g.squeeze() and client.unloaded == []
+    g.used()
+    clock.now += 30.0
+    assert not g.squeeze()  # still under a minute since it was used
+
+
+def test_nothing_to_squeeze_on_the_cpu_or_when_unloaded():
+    g, client, _vram, _clock = squeezed(free=0.5, loaded=False)  # keep_alive already unloaded it
+    assert not g.squeeze() and client.unloaded == []
+    cpu = Governor(FakeClient(), lambda: LLM, vram=lambda: 0.5, clock=Clock())
+    assert cpu.choose().device == "cpu" and not cpu.squeeze()
+    assert not Governor(FakeClient(), lambda: LLM, vram=lambda: 0.5).squeeze()  # nothing chosen yet
+
+
+def test_no_gpu_answer_keeps_the_model():
+    g, client, vram, _clock = squeezed()
+    vram[0] = None
+    assert not g.squeeze() and client.unloaded == []
+
+
 def test_close_unloads_novas_model():
     client = FakeClient()
     g = governor(client=client)

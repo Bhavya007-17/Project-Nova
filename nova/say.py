@@ -37,6 +37,7 @@ from .dictation.target import Target
 from .events import WARMING, BrainProgress, CommandFinished
 from .governor import Governor
 from .log import TraceLog
+from .power import llm_now
 from .vocab import VocabFile
 
 
@@ -115,7 +116,8 @@ def brain_parts(catalogs: CatalogStore, *, warming: Callable[[], None] = lambda:
     governor = Governor(client, lambda: config.settings.llm)
     status = Status(lambda: on_disk(config.settings.llm), runtime, lambda: ollama_answers(config.settings.ollama.url))
     status.check()  # before the request, as the tray app's watch does: offline, Tier 1 then answers at once
-    tier1 = Tier1(client, governor, lambda: config.settings.llm, catalogs.current, warming=warming, status=status)
+    tier1 = Tier1(client, governor, lambda: llm_now(config.settings.llm), catalogs.current, warming=warming,
+                  status=status)
     return Router(tier1), tier1
 
 
@@ -170,10 +172,10 @@ def main(text: str, *, dry: bool = False, chrome_wait: float = 0.0) -> int:
     config = ConfigStore(paths.SETTINGS)
     config.load()
     vocab = VocabFile(paths.VOCAB)
-    cleaner = Cleaner(_tier1.governor, lambda: config.settings.llm, lambda: vocab.current().terms,
+    cleaner = Cleaner(_tier1.governor, lambda: llm_now(config.settings.llm), lambda: vocab.current().terms,
                       client=lambda: connect(config.settings.ollama.url, _one_shot(config)),
                       enabled=lambda: config.settings.dictation.cleanup, loader=_tier1.loader)
-    rewriter = Rewriter(_tier1.governor, lambda: config.settings.llm,  # selected text rewritten (07e)
+    rewriter = Rewriter(_tier1.governor, lambda: llm_now(config.settings.llm),  # selected text rewritten (07e)
                         client=lambda: connect(config.settings.ollama.url, _one_shot(config)),
                         loader=_tier1.loader)
     history = History(paths.DICTATION_HISTORY)

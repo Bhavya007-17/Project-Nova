@@ -29,6 +29,7 @@ from .brain.tier1 import Tier1
 from .config import ConfigError, ConfigStore
 from .evals import Case, Item, load_cases, run, summarize
 from .governor import GB, Choice, Governor
+from .power import llm_now
 
 CANDIDATES = ("qwen3.5:4b", "qwen3.5:2b-q4_K_M", "gemma4:e2b", "qwen2.5:7b")  # 7B: the accuracy baseline only
 BASELINE = "qwen2.5:7b"
@@ -240,7 +241,7 @@ def main(models: Sequence[str] = (), *, devices: Sequence[str] = ("gpu", "cpu"),
     print(f"{len(cases)} cases ({sum(c.group == 'positive' for c in cases)} positives); "
           f"Tier 0 alone answers {sum(i.tier == '0' for i in t0_items)} of them.\n", flush=True)
     governor = Governor(client, lambda: config.settings.llm)
-    tier1 = Tier1(client, governor, lambda: config.settings.llm, store.current)
+    tier1 = Tier1(client, governor, lambda: llm_now(config.settings.llm), store.current)
     router = Router(tier1)
     rows: list[Row] = []
     for model in models:
@@ -266,7 +267,7 @@ def main(models: Sequence[str] = (), *, devices: Sequence[str] = ("gpu", "cpu"),
                 print(f"== Arc server up: {arc.device or 'device unknown — see logs/bench-arc-ollama.log'}", flush=True)
                 arc_client = Ollama(ARC_URL)
                 arc_tier1 = Tier1(arc_client, Governor(arc_client, lambda: config.settings.llm),
-                                  lambda: config.settings.llm, store.current)
+                                  lambda: llm_now(config.settings.llm), store.current)
                 arc_router = Router(arc_tier1)
                 for model in models:
                     if model == BASELINE:

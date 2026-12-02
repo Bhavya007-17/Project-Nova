@@ -26,7 +26,6 @@ from .llm import ollama_answers
 
 _log = logging.getLogger(__name__)
 
-RECHECK_S = 30.0
 FROM_DISK = "llama-server from disk"
 BY_OLLAMA = "Ollama"
 UPDATED = "Ollama's update changed its files"
@@ -156,17 +155,6 @@ class Status:
             with self._lock:
                 self._loads -= 1
                 self._changed()
-
-    def watch(self, stop: threading.Event, *, every: float = RECHECK_S) -> None:
-        """Check now, then every ``every`` s until ``stop`` (a thread of its own)."""
-        while True:
-            try:
-                self.check()
-            except Exception:  # noqa: BLE001 - a status check must never take the brain down
-                _log.exception("brain status check failed")
-            if stop.wait(every):
-                return
-
 
 def for_settings(settings: Callable[[], Settings],
                  publish: Callable[[BrainStatus], None] = lambda status: None) -> Status:

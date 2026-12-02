@@ -26,6 +26,7 @@ _log = logging.getLogger(__name__)
 
 GB = 1024**3
 REUSE_S = 120.0  # a choice this fresh is reused as-is
+IDLE_S = 60.0  # the GPU model counts as idle this long after Nova last chose or used it (VRAM watch, fix F1)
 # GPU = every layer on the GPU (Ollama passes num_gpu to llama-server as -ngl). Left to itself, Ollama 0.30's
 # llama-server fit reserved ~5.3 GB for qwen3.5's vision projector and put 0 of 33 layers on an RTX with 6.9 GB
 # free (2026-11-11, Fusion open): the "GPU" model ran on the CPU at 11-14 tokens/s. ``decide`` already checked room.
@@ -108,6 +109,7 @@ class Governor:
         self._lock = threading.Lock()
         self._current: Choice | None = None
         self._fresh_at = -1e9  # when the current choice was made or last used
+        self._active_at = -1e9  # when a request last chose or used the model (``forget`` leaves it)
         self._sizes: dict[str, int] = {}
         self._measured: dict[str, float] = {}
 
@@ -122,7 +124,7 @@ class Governor:
 
     def used(self) -> None:
         with self._lock:
-            self._fresh_at = self._clock()
+            self._fresh_at = self._active_at = self._clock()
 
     def need_gb(self, model: str) -> float:
         """What ``model`` takes on the GPU: as Ollama measured it once loaded, else its file + KV and buffers. The
@@ -158,6 +160,7 @@ class Governor:
         with self._lock:
             now = self._clock()
             current = self._current
+            self._active_at = now
             if (not fresh and current is not None and now - self._fresh_at < REUSE_S
                     and current.model in (llm.gpu_model, llm.cpu_model)):
                 return current
@@ -176,6 +179,25 @@ class Governor:
             self._client.unload(model)
         except Exception as error:  # noqa: BLE001
             _log.warning("couldn't unload %s: %s", model, error)
+
+    def squeeze(self) -> bool:
+        """VRAM watch (every 15 s, fix F1): Nova's GPU model sits loaded and idle while free VRAM fell under
+        ``headroom_gb`` (Fusion wants the GPU) -> unload it now. The next request picks GPU or CPU afresh. Cheap checks
+        first: NVML (~0.1 ms) only with a GPU model chosen and idle; the runtime's list only when VRAM is short."""
+        llm = self._settings()
+        with self._lock:
+            current = self._current
+            if current is None or current.device != "gpu" or self._clock() - self._active_at < IDLE_S:
+                return False
+            free = self._vram()
+            if free is None or free >= llm.headroom_gb or not self._resident(current.model):
+                return False
+            self._unload(current.model)
+            self._current = None
+            self._fresh_at = -1e9
+        _log.info("GPU needed elsewhere: unloaded %s (%.1f GB free < %.1f GB headroom)", current.model, free,
+                  llm.headroom_gb)
+        return True
 
     def close(self) -> None:
         """Nova is quitting: free the memory now instead of after keep_alive."""

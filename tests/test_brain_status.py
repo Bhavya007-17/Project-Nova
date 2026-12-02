@@ -153,20 +153,6 @@ def test_loading_is_warming_until_the_last_load_ends():
     assert [s.state for s in probes.published] == ["ready", "warming", "ready"]
 
 
-def test_watch_rechecks_until_stopped():
-    import threading
-
-    probes = Probes()
-    status = probes.status()
-    stop = threading.Event()
-    thread = threading.Thread(target=status.watch, args=(stop,), kwargs={"every": 0.01})
-    thread.start()
-    time.sleep(0.1)
-    stop.set()
-    thread.join(1)
-    assert not thread.is_alive() and probes.disk_checks >= 3
-
-
 # --- on_disk: the cheap checks themselves --------------------------------------------------------------------------
 
 
