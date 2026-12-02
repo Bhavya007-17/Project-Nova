@@ -25,6 +25,7 @@ from .brain.executor import Executor
 from .brain.llama_server import connect
 from .brain.llm import ollama_answers
 from .brain.router import Router, describe_handoff, running_apps
+from .brain.status import Status, on_disk
 from .actions.chrome import Chrome, ChromeHands
 from .brain.tier1 import Tier1
 from .chrome.bridge import Bridge, BridgeInfo
@@ -112,7 +113,9 @@ def brain_parts(catalogs: CatalogStore, *, warming: Callable[[], None] = lambda:
     runtime = _one_shot(config) if one_shot else (lambda: config.settings.llm.runtime)
     client = connect(config.settings.ollama.url, runtime)
     governor = Governor(client, lambda: config.settings.llm)
-    tier1 = Tier1(client, governor, lambda: config.settings.llm, catalogs.current, warming=warming)
+    status = Status(lambda: on_disk(config.settings.llm), runtime, lambda: ollama_answers(config.settings.ollama.url))
+    status.check()  # before the request, as the tray app's watch does: offline, Tier 1 then answers at once
+    tier1 = Tier1(client, governor, lambda: config.settings.llm, catalogs.current, warming=warming, status=status)
     return Router(tier1), tier1
 
 
@@ -147,8 +150,9 @@ def main(text: str, *, dry: bool = False, chrome_wait: float = 0.0) -> int:
         ctx = snapshot(catalog)
         routed = router.route(text, ctx, catalog, running=running_apps(ctx))
         thought = routed.thought
-        llm = f"  (tier {routed.tier}" + (f", {thought.choice.model} on {thought.choice.device}, {thought.ms:.0f} ms"
-                                          if thought is not None and thought.choice is not None else "") + ")"
+        used = (f", {thought.choice.model} on {thought.choice.device}" if thought is not None
+                and thought.choice is not None else "")
+        llm = f"  (tier {routed.tier}{used}" + (f", {thought.ms:.0f} ms" if thought is not None else "") + ")"
         plan = routed.plan
         if plan is None:
             print(f"no plan: {routed.note}{llm}")

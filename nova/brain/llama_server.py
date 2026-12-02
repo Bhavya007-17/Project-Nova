@@ -52,9 +52,14 @@ _SAMPLING_KEYS = (*SAMPLING, "top_p", "min_p", "seed")
 # --- pure parts ------------------------------------------------------------------------------------------------------
 
 
+def lib_dir() -> Path:
+    """Where Ollama keeps its runners: llama-server.exe, its DLLs, cuda_v13."""
+    return Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "lib" / "ollama"
+
+
 def find_exe() -> Path | None:
     """The llama-server Ollama ships (no download: the binary Ollama itself runs models with)."""
-    exe = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "lib" / "ollama" / EXE
+    exe = lib_dir() / EXE
     return exe if exe.is_file() else None
 
 

@@ -23,8 +23,9 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from ..actions.catalog import Catalog
@@ -33,6 +34,9 @@ from ..governor import Choice, Governor
 from . import prompt, store
 from .llm import LLMCancelled, LLMError, Load, Loader, Ollama, Reply, load_options
 from .store import Local
+
+if TYPE_CHECKING:
+    from .status import Status
 
 _log = logging.getLogger(__name__)
 
@@ -145,10 +149,12 @@ class Tier1:
     def __init__(self, client: Ollama, governor: Governor, settings: Callable[[], Llm],
                  catalog: Callable[[], Catalog], *, loader: Loader | None = None,
                  warming: Callable[[], None] = lambda: None, warmed: Callable[[], None] = lambda: None,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.monotonic, status: Status | None = None) -> None:
         """``loader``: shared with dictation cleanup (default: its own, on a client of its own). ``warming``: called
         when a request finds the model cold and has to wait for it to load (the island's "Warming up…"); ``warmed``:
-        once that wait ends with the model loaded (not after Esc or a failed load), right before the request."""
+        once that wait ends with the model loaded (not after Esc or a failed load), right before the request.
+        ``status``: the brain's status (fix F1) — offline, a request ends at once with its note and nothing
+        preloads; loads count as warming. None: always try."""
         self._client = client
         self._loader = loader or Loader(client.sibling())
         self._warming = warming
@@ -166,6 +172,7 @@ class Tier1:
         self._pinned: Choice | None = None
         self._cancel = threading.Event()  # Esc while a request waits for a load
         self._closed = False  # Nova is quitting: no more keep-warms, and one that lands late unloads again
+        self._status = status
 
     @property
     def governor(self) -> Governor:
@@ -211,6 +218,12 @@ class Tier1:
         _, static = self._static(self._catalog())
         return self._loader.load(choice.model, options=self._options(choice), keep_alive=llm.keep_alive,
                                  prompt=static if dialect.raw else None)
+
+    def _loading(self) -> AbstractContextManager[None]:
+        return self._status.loading() if self._status is not None else nullcontext()
+
+    def _offline(self) -> bool:
+        return self._status is not None and self._status.offline
 
     def _await(self, load: Load) -> bool:
         """Wait for ``load``; False when Esc came first (the load goes on: the next request finds the model warm)."""
@@ -261,6 +274,9 @@ class Tier1:
         """The model the governor picks (loaded first if it's cold), the static prefix + ``build(choice)`` -> JSON."""
         began = time.perf_counter()
         self._cancel.clear()
+        note = self._status.gate() if self._status is not None else None
+        if note:  # no model can run: say so now, never after a timeout (fix F1)
+            return Thought(error=note, choice=choice, ms=(time.perf_counter() - began) * 1000)
         llm = self._settings()
         warm_ms = 0.0
         try:
@@ -270,8 +286,9 @@ class Tier1:
             if not self._loader.resident(choice.model):
                 self._warming()
                 waited = time.perf_counter()
-                load = self._load(choice, llm)
-                ready = self._await(load)
+                with self._loading():
+                    load = self._load(choice, llm)
+                    ready = self._await(load)
                 warm_ms = (time.perf_counter() - waited) * 1000
                 if not ready:
                     raise LLMCancelled("Cancelled")
@@ -313,8 +330,9 @@ class Tier1:
         Raises LLMError when it can't."""
         began = time.perf_counter()
         choice = choice or self._pinned or self._governor.choose(fresh=True)
-        load = self._load(choice, self._settings())
-        load.wait()
+        with self._loading():
+            load = self._load(choice, self._settings())
+            load.wait()
         if load.error:
             raise LLMError(load.error)
         self._warmed[choice] = self._clock()
@@ -322,7 +340,7 @@ class Tier1:
 
     def preload(self, reason: str) -> None:
         """A command may be coming (PreloadHint): warm the model in the background. Never blocks."""
-        if reason not in PRELOAD_REASONS:
+        if reason not in PRELOAD_REASONS or self._offline():
             return
         with self._lock:
             if self._preloading:
@@ -353,7 +371,7 @@ class Tier1:
         the background. Opened: the governor picks GPU or CPU as for any preload, and the model loads now and stays
         for the whole session. Closed (``only_if_resident``): the model in use, if it's still there, gets the normal
         keep_alive again — nothing is loaded for it. Never blocks. After ``close`` it does nothing."""
-        if self._closed:
+        if self._closed or self._offline():
             return
         threading.Thread(target=self._keep_warm, args=(only_if_resident,), name="nova-llm-keep", daemon=True).start()
 

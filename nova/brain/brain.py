@@ -62,6 +62,7 @@ from .llama_server import connect
 from .plan import Plan
 from .prefetch import Prefetcher
 from .router import Router, Settled, describe_handoff, running_apps
+from .status import for_settings
 from .tier1 import Tier1
 
 _log = logging.getLogger(__name__)
@@ -317,9 +318,14 @@ class Brain:
         self._executor = Executor(self._hands, IslandAsker(bus, self._answers), progress=self._progress)
         client = connect(settings().ollama.url, lambda: settings().llm.runtime)
         self._governor = Governor(client, lambda: settings().llm)
+        # One brain status (fix F1): offline, Tier 1 answers at once with a note; the tray and the island say why.
+        self.status = for_settings(settings, bus.publish)
+        self._status_stop = threading.Event()
+        self._status_thread = threading.Thread(target=self.status.watch, args=(self._status_stop,),
+                                               name="nova-brain-status", daemon=True)
         self._tier1 = Tier1(client, self._governor, self._llm, catalogs.current,
                             warming=lambda: bus.publish(BrainProgress("warming", WARMING)),
-                            warmed=lambda: bus.publish(BrainProgress("thinking")))
+                            warmed=lambda: bus.publish(BrainProgress("thinking")), status=self.status)
         self._hands.pointer.meaning = meaning.asker(self._tier1)  # click by meaning (Stage 07d)
         self._hands.picker = task.model_picker(self._tier1)  # a task's next step (Stage 07d)
         self._router = Router(self._tier1, page=chrome.page_rows if chrome is not None else None,
@@ -359,12 +365,14 @@ class Brain:
         self._thread = threading.Thread(target=self._run, name="nova-brain", daemon=True)
 
     def start(self) -> None:
+        self._status_thread.start()
         self._thread.start()
         self.dictation.start()
 
     def close(self, timeout: float = 3.0) -> None:
         for unsubscribe in self._unsubscribe:
             unsubscribe()
+        self._status_stop.set()
         self._executor.cancel()
         self._router.abort()
         self._hands.stop.set()
