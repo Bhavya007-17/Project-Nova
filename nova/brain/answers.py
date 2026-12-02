@@ -11,16 +11,16 @@ from collections.abc import Sequence
 
 from rapidfuzz import fuzz
 
+from .. import lang
+
 _WORD = re.compile(r"[a-z0-9']+")
-_YES = frozenset({"yes", "yeah", "yep", "yup", "sure", "confirm", "confirmed", "ok", "okay", "correct", "affirmative",
-                  "absolutely", "definitely", "yea", "ya"})
-_YES_PHRASES = (("do", "it"), ("go", "ahead"), ("go", "for", "it"), ("send", "it"), ("submit", "it"), ("please", "do"),
-                ("that", "one"), ("thats", "right"), ("sounds", "good"))
+_YES = lang.words("answers", "yes")  # config/lang/en.yaml
+_YES_PHRASES = tuple(tuple(p.split()) for p in lang.phrases("answers", "yes_phrases"))
 _NO = frozenset({"no", "nope", "nah", "cancel", "stop", "dont", "wait", "abort", "negative"})
 _NO_PHRASES = (("never", "mind"), ("forget", "it"), ("not", "that"), ("hold", "on"))
 _ORDINALS = {"first": 0, "one": 0, "1": 0, "1st": 0, "second": 1, "two": 1, "2": 1, "2nd": 1, "third": 2, "three": 2,
              "3": 2, "3rd": 2, "fourth": 3, "four": 3, "4": 3, "4th": 3}
-_FILLER = frozenset({"the", "one", "number", "option", "choice", "um", "uh", "please", "a", "that"})
+_FILLER = lang.words("answers", "choice_fillers")
 _BEYOND = frozenset({"fifth", "five", "5", "5th", "sixth", "six", "6", "seventh", "eighth", "ninth", "tenth"})
 
 

@@ -24,12 +24,13 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Protocol
 
+from . import lang
 from .actions.marks import parse_number
 
 _TOKEN = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 _SEPARATORS = " \t\r\n,.:;!?-–—…\"'“”"
-_GREETINGS = frozenset({"hey", "hi", "hello", "ok", "okay", "yo", "oh"})
-_WAKE_LEADS = _GREETINGS | {"um", "uh", "uhm", "er", "erm", "hmm", "mm", "so", "well", "and"}  # skipped before the name
+_GREETINGS = lang.words("gate", "greetings")  # config/lang/en.yaml
+_WAKE_LEADS = _GREETINGS | lang.words("gate", "wake_leads")  # skipped before the name
 _MAX_WAKE_LEADS = 4
 _WAKE_WITHIN = 3  # the name counts within the first three words after them
 
@@ -112,10 +113,7 @@ def strip_wake(text: str, wake: WakeName) -> str | None:
 
 # --- does it start like a command? ------------------------------------------------------------------
 
-_FILLERS = frozenset({
-    "um", "uh", "uhm", "er", "erm", "hmm", "mm", "okay", "ok", "so", "and", "now", "then", "also",
-    "alright", "right", "well", "oh", "yeah", "hey",
-})
+_FILLERS = lang.words("gate", "fillers")
 _POLITE = sorted(
     [("can", "you"), ("could", "you"), ("would", "you"), ("will", "you"), ("can", "u"), ("go", "ahead", "and"),
      ("i", "need", "you", "to"), ("i", "want", "you", "to")],

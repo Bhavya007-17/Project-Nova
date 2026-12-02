@@ -32,6 +32,7 @@ SECONDS = 4.0  # each take; commands are ~1-3 s
 PREROLL_S = 0.5  # audio kept from just before "speak now", so an early start isn't clipped
 SAMPLE_RATE = 16_000
 COMMAND_SET = paths.ROOT / "fixtures" / "command-set"
+SYNTH_SET = paths.ROOT / "fixtures" / "command-set-synth"  # the same kind of lines, spoken by the system voice
 MANIFEST = "manifest.json"
 NEXT_STEP = "uv run nova bench-stt --set fixtures/command-set --backend both"
 
@@ -40,7 +41,7 @@ _SITE_VERBS = ("go to {}", "open {}")
 _TERM_VERBS = ("search for {}", "search {site} for {}")
 _VERBS = {"app": _APP_VERBS, "site": _SITE_VERBS, "term": _TERM_VERBS}
 _VOWELS = frozenset("aeiouy")
-_WAV_NAME = re.compile(r"\d{2}\.wav")
+_WAV_NAME = re.compile(r"\d{2,4}\.wav")  # 01.wav ... 500.wav
 _QUIET = 0.01  # peak below -40 dBFS
 _CLIPPED = 0.99
 
@@ -368,18 +369,43 @@ def current_set(count: int = COUNT, out: Callable[..., None] = print) -> tuple[L
     return build_set(aliases, terms, [app.name for app in store.current().apps], count=count, wake=wake)
 
 
-def main(*, list_only: bool = False, seconds: float = SECONDS, device: str | None = None) -> int:
+def synthesize(lines: Sequence[Line], folder: Path, speak: Callable[..., float] | None = None) -> dict[str, str]:
+    """Each line spoken by the system voice into ``folder``/<id>.wav (SAPI on Windows, `say` on a Mac), with the
+    manifest bench-stt reads. Returns {id: wav name}."""
+    if speak is None:
+        from .tts import speak
+    folder.mkdir(parents=True, exist_ok=True)
+    recorded: dict[str, str] = {}
+    for line in lines:
+        name = f"{line.id}.wav"
+        speak([line.text], folder / name, pause_ms=400)
+        (folder / name).with_suffix(".ssml").unlink(missing_ok=True)
+        recorded[line.id] = name
+    _write_json(folder / MANIFEST, manifest(lines, recorded))
+    return recorded
+
+
+def main(*, list_only: bool = False, seconds: float = SECONDS, device: str | None = None, count: int = COUNT,
+         synth: bool = False) -> int:
     from .audio import MicError
     from .config import ConfigStore
 
     try:
-        lines = current_set()
+        lines = current_set(count)
     except (OSError, ValueError) as error:
         print(f"Can't build the set: {error}")
         return 1
     if list_only:
         for line in lines:
             print(f"{line.id}  {line.text}")
+        return 0
+    if synth:
+        try:
+            synthesize(lines, SYNTH_SET)
+        except (OSError, RuntimeError) as error:
+            print(f"Can't synthesize the set: {error}")
+            return 1
+        print(f"{len(lines)} lines spoken into {SYNTH_SET}. Score them: uv run nova bench-stt --set {SYNTH_SET}")
         return 0
     capture = MicCapture(device or ConfigStore(paths.SETTINGS).load().audio.device, seconds)
     try:

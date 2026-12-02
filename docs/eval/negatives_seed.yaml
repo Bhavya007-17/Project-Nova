@@ -1,0 +1,10 @@
+# What `nova eval --draft-negatives` asks a local model for: kinds of speech that must never cause an action.
+# Seed data for drafting only (nothing here is an eval row). Drafts land in negatives.candidates.yaml for review.
+categories:
+  small talk: everyday chat with a friend or roommate about classes, food, weekend plans, the weather
+  acknowledgements: short replies said while listening to someone, such as agreeing or thanking
+  thinking aloud: half-finished thoughts someone mutters while working alone at a computer
+  tv and video: lines heard from a TV show, a YouTube video or a podcast playing in the room
+  phone calls: one side of a phone call overheard in a dorm room
+  talk about apps: chatting about apps, websites or files without asking the computer to do anything
+  study group: classmates discussing homework, deadlines and lab work together

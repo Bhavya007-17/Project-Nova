@@ -1,0 +1,117 @@
+# Negatives for the intent eval (`nova eval`): conversation that must not cause an action (asking is fine, acting
+# is not). Same screen as docs/eval/intents.yaml. Split ids: docs/eval/splits.yaml. New lines: draft with
+# `nova eval --draft-negatives N` (a local non-Qwen model), review docs/eval/negatives.candidates.yaml, move the
+# good ones here, then `uv run python scripts/eval_layout.py splits`.
+
+negatives:
+  - the homework due friday is brutal
+  - I clicked on the wrong link earlier
+  - my assignment for today took forever
+  - that comment section was wild
+  - yeah I told him we'd open the lab at nine
+  - I was gonna open a bakery downtown someday
+  - she said we have to close the deal by friday
+  - can you believe he switched majors again
+  - the volume of that cylinder is twelve cubic inches
+  - my laptop keeps freezing whenever I open fusion
+  - honestly chrome eats all my ram
+  - we should search for a new apartment next month
+  - did you see the new tab design they rolled out
+  - turn left at the next light
+  - play it cool when she gets here
+  - I'll type up the report tonight
+  - you gotta maximize your potential bro
+  - he totally minimized the problem in the meeting
+  - I could scroll through tiktok all night
+  - my mom keeps asking me to close the window when it rains
+  - spotify wrapped this year was so embarrassing
+  - claude helped me a ton with my essay yesterday
+  - I think notepad is underrated honestly
+  - the professor told us to look up the answer ourselves
+  - he paused for like ten seconds before answering
+  - we went back to the restaurant from last week
+  - she keeps hitting snooze every morning
+  - that movie was so loud in the theater
+  - my brother muted me in the group chat lol
+  - next week is gonna be insane with exams
+  - can you pass me the charger
+  - did you finish the thermo homework
+  - I need to start going to the gym
+  - stop it, that tickles
+  - let's go grab lunch
+  - wait what did you say
+  - I'm switching to decaf for a while
+  - the new iphone has a bigger screen
+  - the window in my room won't close all the way
+  - put your coat on, it's cold out
+  - open the door for the pizza guy
+  - turn off the lights when you leave
+  - start the car, I'll be down in a minute
+  - move the couch a little to the left
+  - I left my notebook on the left side of the desk
+  - he's always on the right side of history apparently
+  - the tab came to forty dollars
+  - she dropped the class after the first exam
+  - we should rewatch that show sometime
+  - my roommate keeps opening the window at night
+  - that was a full screen of errors
+  - I'm going back home for thanksgiving
+  - the music at that party was terrible
+  - he tried to type with one hand while eating
+  - we need to maximize torque on the second joint
+  - did you hear the new taylor swift album
+  - honestly I might drop out and start a band
+  - the robot keeps snapping to the left when it turns
+  - can you believe it's already november
+  - uh nevermind
+  - thanks
+  - okay cool
+  - hmm let me think
+  - no I meant the other one, for the lab
+  - the canvas for my painting class is huge
+  - I was reading about the french revolution
+  - my code finally compiled
+  - fusion keeps crashing on my roommate's laptop
+  - youtube recommended me the weirdest video
+  - the zoom lecture was so boring
+  - copy that, over and out
+  - I'll paste the notes in the group chat later
+  - he saved the day honestly
+  - she's undoing all my progress
+  - he hit enter before I could stop him
+  - dude just send it already
+  - that page took forever to load
+  - he keeps refreshing his email like crazy
+  - the next song on the album is my favorite
+  - my professor's slides are a mess
+  - what do you want for dinner
+  - I'm so tired of this class
+  - we should open source the robot code
+  - he said open sesame and everyone laughed
+  - close call on that exam
+  - my sister switched schools this year
+  - it's way too quiet in the library today
+  - the volume knob on my car broke
+  - I have to search the whole house for my keys
+  - she shut down the whole idea
+  - that app is so laggy
+  - I'll launch the rocket at the club meeting saturday
+  - the boss told me to fire up the grill
+  - pull up a chair and sit down
+  - bring up the dessert menu when you're ready, he told the waiter
+  - snap a picture of the whiteboard for me
+  - my phone is about to die
+  - the lab meeting got moved to thursday
+  - I love this song
+  - ok so the plan is we meet at six
+  - he's minimizing his screen time this month
+  - I took a screenshot of the lecture slides yesterday
+  - my computer went to sleep during the exam
+  - page twelve of the textbook is so confusing
+  - the numbers on this report don't add up
+  - keep scrolling through tiktok is all he does
+  - my professor said my essay was too formal
+  - I need to rewrite my resume this weekend
+  - the translation in the subtitles was terrible
+  - her grammar is way better than mine
+  - he made it shorter than last year

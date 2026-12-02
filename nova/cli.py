@@ -41,6 +41,10 @@ def _parser() -> argparse.ArgumentParser:
     record_set.add_argument("--list", action="store_true", help="only print the lines; record nothing")
     record_set.add_argument("--seconds", type=float, default=4.0, metavar="S", help="length of each take (default 4)")
     record_set.add_argument("--device", help="mic to use (part of its name); default: audio.device in settings.yaml")
+    record_set.add_argument("--count", type=int, default=30, metavar="N",
+                            help="how many lines (default 30; 200-500 for the full speech set)")
+    record_set.add_argument("--synth", action="store_true",
+                            help="no mic: speak the lines with the system voice into fixtures/command-set-synth")
     say = sub.add_parser("say", help="run a command from text, no mic (the whole brain + real actions)")
     say.add_argument("text")
     say.add_argument("--dry", action="store_true", help="only show the plan; do nothing")
@@ -60,6 +64,20 @@ def _parser() -> argparse.ArgumentParser:
                          "live speech path (no mic, no keys, no windows)")
     ev.add_argument("--tasks", action="store_true",
                     help="score the task loop's pick (docs/eval/tasks.yaml) step by step instead; --limit N = N tasks")
+    ev.add_argument("--split", choices=("train", "dev", "test", "all"), default=None,
+                    help="only this split of docs/eval/splits.yaml (default: all; --compare defaults to test)")
+    ev.add_argument("--tier0", action="store_true",
+                    help="Tier 0 only, no LLM, on the frozen eval catalog (what CI can run)")
+    ev.add_argument("--compare", metavar="REF",
+                    help="run REF (a git ref) and this checkout on the same rows: per-row diffs, McNemar, 95%% CIs; "
+                         "exit 1 if negatives' false actions rise")
+    ev.add_argument("--frozen", action="store_true",
+                    help="with the local LLM, but on the frozen eval catalog (docs/eval/catalog.yaml) instead of "
+                         "this machine's Start menu (dev runs off the reference laptop)")
+    ev.add_argument("--json", type=Path, metavar="FILE", help="also write one JSON row per case to FILE")
+    ev.add_argument("--draft-negatives", type=int, default=0, metavar="N",
+                    help="draft N chatter lines with a local non-Qwen model (--model) into "
+                         "docs/eval/negatives.candidates.yaml for review")
     bench_llm =sub.add_parser("bench-llm", help="candidate local models x devices: accuracy, latency, load time, VRAM")
     bench_llm.add_argument("models", nargs="*", help="Ollama models to compare (default: the Stage 05 candidates)")
     bench_llm.add_argument("--devices", default="gpu,cpu", help="comma list of gpu, cpu, arc (default gpu,cpu)")
@@ -132,6 +150,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         return demo.main(args.scene)
     if command == "bench-stt":
+        if args.set is not None:
+            from . import offwindows
+
+            offwindows.install()  # file-based: off Windows the Win32 bindings are stand-ins
         from .stt import bench
 
         backends = bench.BACKENDS if args.backend == "both" else (args.backend,)
@@ -140,9 +162,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         codes = [bench.run(live=args.live, backend=backend) for backend in backends]
         return max(codes)
     if command == "record-set":
+        if args.synth or args.list:
+            from . import offwindows
+
+            offwindows.install()  # no mic needed: off Windows the Win32 bindings are stand-ins
         from . import recordset
 
-        return recordset.main(list_only=args.list, seconds=args.seconds, device=args.device)
+        return recordset.main(list_only=args.list, seconds=args.seconds, device=args.device, count=args.count,
+                              synth=args.synth)
     if command == "say":
         from . import say
 
@@ -159,19 +186,33 @@ def main(argv: Sequence[str] | None = None) -> int:
         from .actions import numbers_dump
 
         return numbers_dump.main(scope=args.scope, delay=args.delay, title=args.title)
+    if command == "eval" and args.draft_negatives:
+        from . import negatives_draft
+
+        return negatives_draft.main(args.draft_negatives, args.model or "llama3.2:3b")
     if command == "eval" and args.tasks:
         from . import task_eval
 
         return task_eval.main(model=args.model, device=args.device, limit=args.limit, misses=not args.quiet)
-    if command == "eval" and args.sessions:
+    if command == "eval" and args.sessions and not (args.compare or args.tier0):
         from . import session_eval
 
         return session_eval.main(replay=args.replay, model=args.model, device=args.device, misses=not args.quiet)
+    if command == "eval" and (args.compare or args.tier0 or args.frozen):
+        from . import offwindows
+
+        offwindows.install()  # the eval runs pure logic; off Windows the Win32 bindings are stand-ins
+        from . import eval_compare
+
+        if args.compare:
+            return eval_compare.run_compare(args.compare, split=args.split or "test", tier0=args.tier0,
+                                            sessions=args.sessions)
+        return eval_compare.run_frozen(tier0=args.tier0, split=args.split or "all", json_out=args.json)
     if command == "eval":
         from . import evals
 
         return evals.main(model=args.model, device=args.device, tier1_only=args.tier1, limit=args.limit,
-                          misses=not args.quiet)
+                          misses=not args.quiet, split=args.split, json_out=args.json)
     if command == "bench-llm":
         from . import bench_llm
 

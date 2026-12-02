@@ -17,3 +17,22 @@ jobs:
         run: uv sync --frozen
       - name: Unit tests (pure logic; no mic, models or windows needed)
         run: uv run pytest -q
+
+  eval-compare:
+    # Stage 01: the PR's Tier 0 against its base on the frozen eval (docs/eval), no LLM needed. Prints per-row
+    # diffs, McNemar and 95 % CIs; fails if the negatives' false actions rise past config/thresholds.yaml.
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # --compare checks the base out into a temporary worktree
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install (locked deps)
+        run: uv sync --frozen
+      - name: Intent eval, Tier 0, PR vs base
+        run: uv run nova eval --compare origin/${{ github.base_ref }} --tier0 --split all
+      - name: Talk sessions, Tier 0, PR vs base
+        run: uv run nova eval --compare origin/${{ github.base_ref }} --tier0 --sessions

@@ -1,0 +1,128 @@
+# English words Nova treats as acknowledgements and fillers rather than commands (rule 10: seed data, not code).
+# Each section is read by the module named; a word can play different roles in different places, so the lists are
+# kept per role exactly as they were in code (Stage 01 moved them here unchanged). Phrases are space-separated
+# words, already normalized (lowercase, no apostrophes). Quote yes / no / on / off (YAML reads them as true /
+# false otherwise). Nova works without this file: the lists are then empty.
+# Another language: copy this file to config/lang/<code>.yaml.
+
+gate:  # nova/gate.py
+  greetings: [hey, hi, hello, ok, okay, yo, oh]  # may come before the wake name
+  wake_leads: [um, uh, uhm, er, erm, hmm, mm, so, well, and]  # also skipped before the wake name (with greetings)
+  fillers: [um, uh, uhm, er, erm, hmm, mm, okay, ok, so, and, now, then, also, alright, right, well, oh, yeah, hey]
+
+clauses:  # nova/clauses.py (talk sessions)
+  acks:  # said only to be nice or to keep talking: never what he wants done
+    - great
+    - nice
+    - cool
+    - awesome
+    - perfect
+    - good
+    - sweet
+    - excellent
+    - wonderful
+    - amazing
+    - lovely
+    - beautiful
+    - brilliant
+    - fantastic
+    - wow
+    - okay
+    - ok
+    - alright
+    - all right
+    - thanks
+    - thank you
+    - thank you so much
+    - thanks a lot
+    - got it
+    - sounds good
+    - that works
+    - thats great
+    - good job
+    - nice one
+    - "yes"
+    - yeah
+    - yep
+    - "no"
+    - right
+    - very good
+    - great job
+    - great work
+    - nice work
+    - good work
+    - well done
+    - nicely done
+    - nice job
+  discourse:  # leading words that carry the talk along (every ack counts too)
+    - lets move on and
+    - lets move on
+    - moving on
+    - once youre there
+    - once you are there
+    - when youre there
+    - after that
+    - and then
+    - and now
+    - and also
+    - alright
+    - all right
+    - okay
+    - ok
+    - um
+    - uh
+    - uhm
+    - er
+    - erm
+    - hmm
+    - mm
+    - so
+    - and
+    - then
+    - now
+    - also
+    - next
+    - well
+    - oh
+    - right
+    - yeah
+    - go ahead  # what is left of a polite frame said on its own: never a command
+  trailing: [for me, please, thanks, thank you, real quick, okay, ok, too, as well, also]  # end of a clause
+
+answers:  # nova/brain/answers.py (spoken answers to Confirm / Clarify)
+  "yes": ["yes", yeah, yep, yup, sure, confirm, confirmed, ok, okay, correct, affirmative, absolutely, definitely, yea, ya]
+  yes_phrases: [do it, go ahead, go for it, send it, submit it, please do, that one, thats right, sounds good]
+  choice_fillers: [the, one, number, option, choice, um, uh, please, a, that]  # "the second one", "number two"
+
+tier0:  # nova/brain/tier0.py
+  fillers: [um, uh, uhm, er, erm, hmm, mm, yo, hey, ok, okay, so, now, alright, well, oh, yeah, please, just, quickly,
+            kindly, right, and, then, also, but, or]
+  trailing:  # cut from the end of a command (order kept: equal-length phrases are tried in this order)
+    - please
+    - for me
+    - for now
+    - for a bit
+    - for a while
+    - now
+    - right now
+    - thanks
+    - thank you
+    - real quick
+    - really quick
+    - quickly
+    - asap
+    - if you can
+    - will you
+    - would you
+    - okay
+    - ok
+    - yeah
+    - but
+    - and
+    - so
+    - or
+    - um
+    - uh
+
+dictation:  # nova/dictation/rules.py: always dropped from dictated text
+  fillers: [um, umm, uh, uhh, uhm, er, erm, hmm, hm, mm, mmm]

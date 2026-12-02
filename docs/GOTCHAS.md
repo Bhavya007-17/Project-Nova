@@ -330,6 +330,47 @@ memories aren't shared, this file is.
   the file, never the speakers. Set `PYTHONIOENCODING=utf-8` when redirecting its output (the console code page
   turns "…" and "≥" into "?").
 
+## Eval harness and the fuzzy-bug protocol (Stage 01)
+**Layout (`docs/eval/`).** `intents.yaml` (positives), `negatives.yaml` (conversation that must not act),
+`sessions.yaml`, `tasks.yaml`, `splits.yaml` (frozen train / dev / test row ids), `catalog.yaml` (the frozen app
+catalog every eval runs against), `negatives_seed.yaml` (drafting categories only). Rows are keyed by
+`eval_child.row_id` (group + normalized words), so moving or reordering rows keeps their split.
+`scripts/eval_layout.py splits` gives new rows train or dev, never test; `check` fails on a row without a split or a
+dev/test row that appears in the Tier 1 prompt. Report test numbers; fit thresholds on dev; train may feed prompts.
+
+**The protocol.** For any bug that doesn't reproduce every time:
+1. *Never chase one row.* Run `nova eval --compare <ref>` on the frozen split: it pairs rows by id and prints the
+   exact McNemar p-value and bootstrap 95 % CIs. With ~130 test rows, a 1-3 row swing is noise; judge by p and CI.
+2. *Pin the screen.* Evals run on `docs/eval/catalog.yaml`, not this machine's Start menu, so CI, a Mac and the
+   reference laptop see the same apps. Regenerate it (`scripts/eval_layout.py catalog`) when an eval row names a
+   new app.
+3. *Bisect regressions*: `git bisect start <bad> <good>` then
+   `git bisect run uv run nova eval --compare <good> --tier0 --split all` (exit 1 = the negatives' false actions
+   rose; add `--sessions` for talk sessions). `--compare` checks the old ref out into a temporary worktree and scores
+   both with this checkout's runner, so refs from before Stage 01 compare fine.
+4. *Thresholds come from data*, in `config/thresholds.yaml` with date, split and data hash
+   (`scripts/fit_thresholds.py`). Tier 0 is deterministic (5 dev runs: 0, 0, 0, 0, 0 false actions), so the CI gate
+   allows no rise. Refit when the eval files change.
+
+**Facts found building it.**
+- **3 eval rows sat verbatim in the Tier 1 static prompt** ("take a note", "turn on word wrap", and one chatter
+  line): any score on them tested memory. They are in `train`; the dedupe test keeps dev / test clean. Fix leaks in
+  the eval, not by editing the prompt mid-measurement.
+- **`intents.yaml` had a duplicate row** ("open google docs", same want) that counted twice; removed (318 positives).
+- **Unquoted `yes` / `no` / `on` / `off` in YAML are booleans**: moving the ack words to `config/lang/en.yaml`
+  first turned "yes" into "true" and the `yes:` key into `True`, emptying answers' yes-words with no error.
+  `nova/lang.py` now warns and skips non-strings; `tests/test_lang.py` checks every value is a string.
+- **`clauses._phrases` order isn't stable across runs**: it sorts a set by length only, and string hashing is
+  randomized per process. Only membership matters there; don't diff it by order.
+- **`main` doesn't install on macOS**: `winrt-runtime` ships Windows wheels and an sdist that won't build. The
+  `winrt-*` deps carry `sys_platform == 'win32'`, and `nova/offwindows.py` stands in for the Win32 DLLs so pure
+  tests and `nova eval --tier0 / --compare / --frozen` run on a Mac (CI on Windows stays the judge).
+- **Ollama 0.40 returns per-token `logprobs` / `top_logprobs` even with `raw` + `format`, but from the distribution
+  *before* grammar masking**: the runner-up is often a token the schema forbids (`Chrome` as the first token of
+  `"Google Chrome"`). Near-tie margins must be taken over schema-valid alternatives only (Stage 01b).
+- **Synthesized speech sets live in `fixtures/command-set-synth/`** (git-ignored; `nova record-set --synth`). They
+  measure the tooling, not his voice: never report them as speech-set numbers.
+
 ## Working on someone's real laptop
 - Anything that sends keys, pastes or takes focus goes to whatever window is in front. Run focus-free checks first,
   batch the focus-taking ones, and ask the person once ("~2 min of your screen?") before running them.

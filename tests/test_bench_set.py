@@ -143,3 +143,20 @@ def test_run_set_without_recordings_says_how_to_make_them(tmp_path):
 def test_unknown_backend():
     with pytest.raises(ValueError, match="parakeet or sherpa"):
         bench.load_backend("whisper")
+
+
+def test_bare_acks_empties_and_corrector_repairs_are_counted():
+    from nova.gate import WakeName
+    from nova.recordset import Line
+
+    line = Line("01", "Nova, open Claude", ("Claude",), True)
+    ack_line = Line("02", "Yes", (), False)
+    results = [
+        bench.SetResult(line, "Nova, open Claude", ("Yeah.", "Nova, open cloud"), (10.0, 20.0), "Nova, open cloud"),
+        bench.SetResult(ack_line, "Yes", ("Yes.",), (5.0,), "Yes"),  # a real one-word answer is not a bare ack
+        bench.SetResult(line, "", ("",), (8.0,), ""),
+    ]
+    score = bench.score_set(results, {}, WakeName.of("Nova", ()))
+    assert score.bare_acks == 1
+    assert (score.empty, score.decodes) == (1, 4)
+    assert (score.repairs, score.breaks) == (1, 0)

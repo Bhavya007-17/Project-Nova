@@ -21,6 +21,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
+from .. import lang
 from ..actions.catalog import Catalog, Match, Target, sounds_like
 from ..actions.marks import parse_number
 from ..chrome import canvas
@@ -119,10 +120,7 @@ def split_clauses(toks: Sequence[Tok]) -> list[Clause]:
 
 # --- fillers -----------------------------------------------------------------------------------------------------
 
-_FILLERS = frozenset({
-    "um", "uh", "uhm", "er", "erm", "hmm", "mm", "yo", "hey", "ok", "okay", "so", "now", "alright", "well", "oh",
-    "yeah", "please", "just", "quickly", "kindly", "right", "and", "then", "also", "but", "or",
-})
+_FILLERS = lang.words("tier0", "fillers")  # config/lang/en.yaml
 _FRONT = (("to", "the", "front"), ("in", "the", "front"), ("in", "front"), ("up", "front"), ("to", "front"),
           ("forward",))  # "put notepad in front" = switch to it
 _POLITE = sorted(
@@ -131,13 +129,7 @@ _POLITE = sorted(
      ("i", "would", "like", "you", "to"), ("lets",), ("let", "us"), ("would", "you", "mind")],
     key=len, reverse=True,
 )
-_TRAILING = sorted(
-    [("please",), ("for", "me"), ("for", "now"), ("for", "a", "bit"), ("for", "a", "while"), ("now",),
-     ("right", "now"), ("thanks",), ("thank", "you"), ("real", "quick"),
-     ("really", "quick"), ("quickly",), ("asap",), ("if", "you", "can"), ("will", "you"), ("would", "you"),
-     ("okay",), ("ok",), ("yeah",), ("but",), ("and",), ("so",), ("or",), ("um",), ("uh",)],
-    key=len, reverse=True,
-)
+_TRAILING = sorted([tuple(p.split()) for p in lang.phrases("tier0", "trailing")], key=len, reverse=True)
 
 
 def _lead(words: Sequence[str]) -> int:

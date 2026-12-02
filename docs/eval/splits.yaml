@@ -1,0 +1,865 @@
+# Frozen train / dev / test splits for the intent eval (docs/eval/intents.yaml + negatives.yaml). Keyed by row id
+# (group + normalized words; nova.eval_child.row_id), shown with the sentence for review. train: may feed prompt
+# examples and training data later; dev: fitting thresholds; test: reported numbers only, never tuned on.
+# Maintained by scripts/eval_layout.py: existing rows never move; new rows go to train or dev, never test.
+train:
+- id: 0327dd084742
+  say: could you pull up the calculator real quick
+- id: f8984abebeb0
+  say: um fire up notepad please
+- id: 3760086d338c
+  say: get me into fusion 360
+- id: 2c1734386dd3
+  say: I need the file explorer
+- id: 47f2071f163e
+  say: bring up word for me
+- id: cd4b5930d7f2
+  say: start powerpoint, I have to make slides
+- id: 6a91234d19e2
+  say: something's eating my cpu, open task manager
+- id: f069bd23257a
+  say: open the arduino ide
+- id: bbe6923bd6c2
+  say: start solidworks
+- id: 18a851bba487
+  say: turn on the camera app
+- id: a08d2b0720e4
+  say: open the clock, I need a timer
+- id: 2ac4548a300a
+  say: show me my photos
+- id: 30b5eda9cec3
+  say: what's the weather looking like, open the weather app
+- id: 7aab3d2080f6
+  say: open microsoft to do
+- id: 520401dbb41a
+  say: I need a terminal
+- id: e8ad54e238b5
+  say: hey get chatgpt open
+- id: d299bf716ba4
+  say: open my music
+- id: 3eca2194bc62
+  say: i want to listen to music
+- id: 5eda162e963a
+  say: open the sound recorder
+- id: a31dac27943f
+  say: open powershell
+- id: becf30a43d53
+  say: take me to canvas
+- id: c69fe4cabb68
+  say: pull up youtube
+- id: c1a2662e603b
+  say: open github
+- id: ea0b4dc90ff7
+  say: show me my google calendar
+- id: deb3ab3b8823
+  say: jump to spotify
+- id: 5343052a976a
+  say: take me back to chrome
+- id: f7438c836318
+  say: bring notepad to the front
+- id: acf423dc50e1
+  say: flip over to the browser
+- id: 31030cf65213
+  say: let me see fusion
+- id: 309b01b658a3
+  say: focus on spotify
+- id: ddb73a21df7d
+  say: close spotify
+- id: 6ff1170ad48b
+  say: get rid of fusion for now
+- id: 3c966cf941c9
+  say: exit out of claude
+- id: a6c5667ec81e
+  say: close this
+- id: 26ee32395cc1
+  say: make this window take the whole screen
+- id: 4e15787c7fa7
+  say: maximize this
+- id: d715a7d5454d
+  say: make it bigger
+- id: f098b11f5671
+  say: hide spotify
+- id: 6d17519a17ec
+  say: shrink claude down
+- id: 73ad09b548bc
+  say: go full screen
+- id: b520d6fc7cb9
+  say: put claude on the right side
+- id: 0ee1f721c5b5
+  say: move this to the left
+- id: 6a26eb453095
+  say: can you make the window smaller
+- id: 1817224bc64d
+  say: fill the screen with fusion
+- id: 65034d384f0f
+  say: split the screen between chrome and notepad
+- id: ef059806561e
+  say: put notepad top left and spotify top right
+- id: 427dadc1dfa3
+  say: arrange chrome on the left half and fusion on the right half
+- id: cfdf7b481921
+  say: spotify on the right, this on the left
+- id: ffec7670bf8b
+  say: search youtube for lofi hip hop
+- id: 48eeeeadad47
+  say: find me some piano covers on youtube
+- id: f18d92752d64
+  say: search wikipedia for the french revolution
+- id: 818a0a7f3503
+  say: find mujoco on github
+- id: 245ce9036bea
+  say: play some jazz on youtube
+- id: 81a4a7195fae
+  say: what's the capital of australia, look it up
+- id: b81d5caf959d
+  say: find videos about pid control on youtube
+- id: 132b8baf3bac
+  say: search bing for free fonts
+- id: b3221be1f130
+  say: open a fresh tab
+- id: 33865e996ddd
+  say: gimme another tab
+- id: cbccef0d96e1
+  say: next tab
+- id: 97d66a509705
+  say: bring back the tab I just closed
+- id: 27a0e560363a
+  say: reopen that tab
+- id: fa08b7e06c8d
+  say: back
+- id: 0456d73d4df0
+  say: go forward
+- id: ac05effe5069
+  say: forward a page please
+- id: a2fca667fa49
+  say: this page is stuck, reload it
+- id: b72fb3e27631
+  say: take me to the bottom of the page
+- id: 135a1f166124
+  say: scroll all the way down
+- id: 8a0db6bc419b
+  say: can you scroll up
+- id: f8b74429aa6d
+  say: keep scrolling down
+- id: aed07ce0c9e2
+  say: type hello world
+- id: 171121dd2656
+  say: enter my name as bhavya
+- id: 6ca59cccf950
+  say: press enter
+- id: 1db69cea2c9f
+  say: undo that
+- id: 11eaa8f47a10
+  say: save my work
+- id: '713247576363'
+  say: zoom in
+- id: f02e61ab6821
+  say: show me the desktop
+- id: 433557e7d1eb
+  say: turn it up
+- id: 57f9816cf3ba
+  say: ugh it's blasting, way too loud
+- id: 1d88c0cd4039
+  say: set the volume to 40
+- id: b556971835d2
+  say: volume to fifty percent
+- id: 1a1176a0af0f
+  say: pause
+- id: 6c3c74641834
+  say: resume the song
+- id: 9683008e4776
+  say: stop the music
+- id: ca63ba7f89a2
+  say: let me dictate something
+- id: 54acb5f90785
+  say: type this, I'm running ten minutes late
+- id: f4f88b0ebc18
+  say: take a note
+- id: 2538e1e2481c
+  say: paste my last dictation
+- id: a029cffa45cf
+  say: stop listening
+- id: a768a9925ed0
+  say: open notepad and type hello
+- id: 8e8ecef6b96a
+  say: close spotify and open chrome
+- id: 70aca8d8288b
+  say: switch to the other app
+- id: 15ea1fcacd92
+  say: move that one
+- id: b03b5919d216
+  say: go there
+- id: f92772022f24
+  say: close the other one
+- id: 21d1630586bd
+  say: click sign in
+- id: 74728b505319
+  say: could you tap on the first link
+- id: 13fc13efad21
+  say: open the second result
+- id: ac391ca0c0a1
+  say: bring me down to the reviews section
+- id: c681104c9aca
+  say: what homework do I have tonight
+- id: a89d178d63a8
+  say: is anything overdue on canvas
+- id: e0f6efbb5721
+  say: what assignments do I have next week
+- id: c872978cd9e2
+  say: open my thermo homework
+- id: e544945f0403
+  say: pull up my next assignment
+- id: 2f3dfc4acacb
+  say: switch to the youtube tab
+- id: 453f4dba3c9f
+  say: write a cover letter for the bosch internship
+- id: ddce49716ea5
+  say: ask claude how to integrate x times e to the x
+- id: 458a5557555c
+  say: write me a poem about robots
+- id: 02e2cf741112
+  say: research the best motors for a quadruped robot
+- id: d917ac69a69a
+  say: ask chatgpt for a dinner recipe with chicken and rice
+- id: a25234ff5514
+  say: put numbers on everything on the screen
+- id: e014d5b1da88
+  say: click number fourteen
+- id: eab4ef1f7e27
+  say: drag five over to nine
+- id: 0c2cbf1a1744
+  say: go a little faster
+- id: f6073e3ed851
+  say: next page
+- id: 4242ca514bed
+  say: take a screenshot
+- id: 82fe695af2d7
+  say: put the laptop to sleep
+- id: 559aa178a018
+  say: open my downloads folder
+- id: 125aa32c1656
+  say: turn on word wrap
+- id: 7ba57400d694
+  say: show me how to turn on word wrap
+- id: c58c2cc7a780
+  say: how do I change the font size here
+- id: 87e464e75664
+  say: let me do it
+- id: 0f0a6dc9cc30
+  say: can you make that sound friendlier
+- id: afd55c43782c
+  say: rewrite this so it sounds more professional
+- id: 10c88287a057
+  say: make it more concise please
+- id: 86db39a9df60
+  say: translate this to spanish
+- id: 850a580fc971
+  say: um make this less casual
+- id: 00ff2e99922a
+  say: switch fusion over to the dark theme
+- id: f54c86c593f6
+  say: the homework due friday is brutal
+- id: f6cff0b7847f
+  say: yeah I told him we'd open the lab at nine
+- id: ebf3c01f7a8e
+  say: can you believe he switched majors again
+- id: 6b8f5bdfaf60
+  say: honestly chrome eats all my ram
+- id: 466ced05fd58
+  say: we should search for a new apartment next month
+- id: 02111649c718
+  say: I'll type up the report tonight
+- id: b9f2038597d7
+  say: my mom keeps asking me to close the window when it rains
+- id: b6e1105d6de8
+  say: spotify wrapped this year was so embarrassing
+- id: dd335a478d85
+  say: she keeps hitting snooze every morning
+- id: 567db2f1d233
+  say: next week is gonna be insane with exams
+- id: afa6fa9bfebd
+  say: can you pass me the charger
+- id: cee1e68fe213
+  say: stop it, that tickles
+- id: 7d581112e6fc
+  say: let's go grab lunch
+- id: d598b3c12dd7
+  say: wait what did you say
+- id: 3fe06adeafce
+  say: I'm switching to decaf for a while
+- id: 2206cf4cc240
+  say: start the car, I'll be down in a minute
+- id: 4ab9bdf0e016
+  say: I left my notebook on the left side of the desk
+- id: 0a27363aa898
+  say: he's always on the right side of history apparently
+- id: 22860c591d64
+  say: she dropped the class after the first exam
+- id: 7b12c55bf529
+  say: my roommate keeps opening the window at night
+- id: fa336ed853ba
+  say: that was a full screen of errors
+- id: 67ffc33e830d
+  say: we need to maximize torque on the second joint
+- id: 9dac28f8217d
+  say: did you hear the new taylor swift album
+- id: 7f97a9dffb12
+  say: uh nevermind
+- id: 73185dd7d80b
+  say: okay cool
+- id: ed6d8cd8c15d
+  say: hmm let me think
+- id: 9afa1932a3eb
+  say: no I meant the other one, for the lab
+- id: 38876b361c9c
+  say: the canvas for my painting class is huge
+- id: 2785e1a19129
+  say: I was reading about the french revolution
+- id: fdba6ad10001
+  say: fusion keeps crashing on my roommate's laptop
+- id: 2125216ce536
+  say: youtube recommended me the weirdest video
+- id: 0e122f91bfdc
+  say: he saved the day honestly
+- id: 1e8569f2d79e
+  say: she's undoing all my progress
+- id: c6318e9e6af3
+  say: he keeps refreshing his email like crazy
+- id: fe1d40744a0d
+  say: the next song on the album is my favorite
+- id: 8fc0d1bf1fb1
+  say: what do you want for dinner
+- id: 9d5b38d1c09b
+  say: he said open sesame and everyone laughed
+- id: 789b1b1f6c94
+  say: the volume knob on my car broke
+- id: 3f3883d4f6ab
+  say: she shut down the whole idea
+- id: f3f52ee526aa
+  say: that app is so laggy
+- id: de31fc4e58f1
+  say: the boss told me to fire up the grill
+- id: 4b414dc6f8c3
+  say: bring up the dessert menu when you're ready, he told the waiter
+- id: 0119761c7e9b
+  say: I took a screenshot of the lecture slides yesterday
+- id: 18113a89a494
+  say: keep scrolling through tiktok is all he does
+- id: fef70f414177
+  say: he made it shorter than last year
+dev:
+- id: af518eb4dd11
+  say: open a spreadsheet in excel
+- id: a4fe84114734
+  say: can I get teams up
+- id: a1649ef92a4e
+  say: I need to take a screenshot, open the snipping tool
+- id: c8dd89f58a3d
+  say: open whatsapp
+- id: 435f88cd22bd
+  say: I wanna slice a print, open bambu studio
+- id: 5f766a4d6822
+  say: open onenote so I can take notes
+- id: 15922ad1f5a3
+  say: open the calendar app
+- id: 51e6b7a1a214
+  say: open the command prompt
+- id: a7b1c1463ab4
+  say: can you get canvas up for me
+- id: 0f36dffc91fd
+  say: open my email
+- id: ca2dc50415d5
+  say: check my gmail
+- id: 196de549c988
+  say: go to youtube
+- id: 41758e2bbe63
+  say: I need my google drive
+- id: 89b902692ad0
+  say: go to reddit
+- id: 63cf0f6c9e37
+  say: open wikipedia
+- id: 1d3af81fa072
+  say: take me to amazon
+- id: f3161a1fca76
+  say: open reddit dot com
+- id: bd049ac6462f
+  say: could you open the vt website
+- id: bccfaf4269dc
+  say: go to chatgpt dot com
+- id: b116c667028e
+  say: switch over to claude
+- id: 27b5630fcb33
+  say: show me claude
+- id: eede80a2be91
+  say: i wanna be in claude
+- id: 7008211e4df2
+  say: go to the cad program
+- id: 10e27d71afdc
+  say: shut down chrome
+- id: 41b529dce728
+  say: I'm done with notepad, close it
+- id: e5e6cbbbfa09
+  say: blow chrome up to full size
+- id: 2df061d6f5ce
+  say: minimize this window
+- id: fae87ede298e
+  say: get this out of the way
+- id: e10787f6d147
+  say: shove chrome onto the left half
+- id: a473383b0cef
+  say: put this window in the top half
+- id: 7806887cf748
+  say: throw spotify to the bottom
+- id: bf36c4e99507
+  say: move this to my other monitor
+- id: eddc1e97720e
+  say: send chrome to the other screen
+- id: 09f99d80d670
+  say: fusion left, chrome right
+- id: d9bebd59580b
+  say: I want claude on the left and chrome on the right please
+- id: d544068a9283
+  say: chrome, claude and fusion side by side
+- id: 2f13a9bb8334
+  say: look up how to solve a quadratic equation
+- id: 7b2fe7a54fce
+  say: google the weather in blacksburg
+- id: 39e83abfdfff
+  say: search for cheap flights to chicago
+- id: 7f34ea0d4a10
+  say: can you look up the boiling point of ethanol
+- id: 4663a9083f26
+  say: i wanna watch the new spiderman trailer on youtube
+- id: 3c89e295a8cf
+  say: look up flood fill algorithm
+- id: 687a274cc343
+  say: I need a new tab
+- id: b95e82b9357f
+  say: close this tab
+- id: 2769d2bda175
+  say: go back a tab
+- id: 3423298b7ab6
+  say: go back to the last page
+- id: 97936d4e1eb5
+  say: refresh this page
+- id: 48f645608276
+  say: reload
+- id: e73a33680167
+  say: scroll down
+- id: ff5ac1fb92d0
+  say: go to the top of the page
+- id: d24bbc688c94
+  say: type see you at five and hit enter
+- id: 67de7a58ac89
+  say: type running late, be there in ten
+- id: 82a9990eb164
+  say: press control shift t
+- id: b3af4cada617
+  say: copy that
+- id: 97098186d28a
+  say: mute
+- id: 19b16184c29c
+  say: mute the sound
+- id: d7f0278e5061
+  say: unmute
+- id: c9eb0168ccc2
+  say: pause the music
+- id: c67c23ea0077
+  say: go back a song
+- id: 07c9eb035be8
+  say: write the following see you at the lab tonight
+- id: 4c338df791f8
+  say: can you paste what I dictated before
+- id: 996b43f4e189
+  say: make me a blank google doc and type this meeting notes for friday
+- id: c318266612f5
+  say: go to sleep for a bit
+- id: eebc026e8f58
+  say: open a new tab and search for ros2 tutorials
+- id: 1313a1e00b54
+  say: open the thing
+- id: 4cbe205bad7d
+  say: open it
+- id: 6704ebe63a39
+  say: put it over there
+- id: 2fb0ad87405c
+  say: press the submit button
+- id: 2f0120d16276
+  say: scroll to the comments
+- id: 6a2c9aa8ee7b
+  say: is there stuff due tomorrow
+- id: 5a3225025467
+  say: anything due friday
+- id: 24e2a4785724
+  say: can you get the physics lab report up
+- id: dec6003404a4
+  say: show me the quiz for next week
+- id: 4186170b1b69
+  say: go over to my gmail tab
+- id: f878b1d45a4a
+  say: can you summarize the last chapter of my thermo textbook
+- id: 08ccf40eacaa
+  say: put my homework for today on claude
+- id: f6b5184bbcf8
+  say: solve this differential equation for me
+- id: 356ce2dcbac0
+  say: draft an email to my professor asking for an extension
+- id: 080ea113b0c9
+  say: get rid of the numbers
+- id: b453e456c151
+  say: right click on seven
+- id: 61083c578bf3
+  say: click the sign in button
+- id: f11f3a522be1
+  say: scroll slowly through this
+- id: 8d6fa3f7131b
+  say: stop scrolling
+- id: 9d45a87c3b8f
+  say: zoom out a bit
+- id: 242fb33c0dc9
+  say: make it fit the width
+- id: 526ad5a9c2c5
+  say: grab a screenshot of just this window
+- id: d42f7c6ce9d5
+  say: lock my computer
+- id: 1df1c73d3044
+  say: find my cover letter in downloads
+- id: e4a51b6dc8ea
+  say: do that again
+- id: 17f7469d7ae8
+  say: make the brush bigger
+- id: 930dada73fcf
+  say: make this more formal
+- id: 3f0ce3dbf0f5
+  say: shorten this
+- id: 1130e61da162
+  say: fix the grammar
+- id: 5a0f0bbe1c15
+  say: turn this into bullet points
+- id: d44330fd5c69
+  say: mark all my emails as read
+- id: 2fb2086bace1
+  say: my laptop keeps freezing whenever I open fusion
+- id: 4070d64672ad
+  say: play it cool when she gets here
+- id: f8b2b2869992
+  say: he paused for like ten seconds before answering
+- id: 0efd42fa4745
+  say: my brother muted me in the group chat lol
+- id: 55fa6d8fb497
+  say: I need to start going to the gym
+- id: 011d234039e4
+  say: the new iphone has a bigger screen
+- id: e1c2c3bd96a5
+  say: put your coat on, it's cold out
+- id: 33c64daf3187
+  say: open the door for the pizza guy
+- id: a4daed93423a
+  say: turn off the lights when you leave
+- id: fe86c6174074
+  say: the tab came to forty dollars
+- id: f5280e20a439
+  say: we should rewatch that show sometime
+- id: 8ecabf49df8e
+  say: the music at that party was terrible
+- id: 0c1d475082a9
+  say: he tried to type with one hand while eating
+- id: 2e72624e0f0a
+  say: honestly I might drop out and start a band
+- id: 7d46f656cbf7
+  say: my code finally compiled
+- id: 8eefaf8db278
+  say: the zoom lecture was so boring
+- id: 2496fbf82dd9
+  say: he hit enter before I could stop him
+- id: 8132b5a1c212
+  say: dude just send it already
+- id: 308d30b6e18d
+  say: my professor's slides are a mess
+- id: ac4fd67de68c
+  say: I'm so tired of this class
+- id: 6e6800bfb961
+  say: we should open source the robot code
+- id: 9d7151419189
+  say: close call on that exam
+- id: 5f4397f46a1e
+  say: it's way too quiet in the library today
+- id: f609f9d0c042
+  say: I'll launch the rocket at the club meeting saturday
+- id: fe715f314feb
+  say: pull up a chair and sit down
+- id: 569cb06f53ee
+  say: snap a picture of the whiteboard for me
+- id: 90849c904678
+  say: my phone is about to die
+- id: d9e99c397848
+  say: the lab meeting got moved to thursday
+- id: 6a47ce2cd653
+  say: I love this song
+- id: f77e61644203
+  say: ok so the plan is we meet at six
+- id: 61ae2a767a76
+  say: he's minimizing his screen time this month
+- id: c2f35cf93f5c
+  say: the numbers on this report don't add up
+- id: 4d97b67ca36d
+  say: her grammar is way better than mine
+test:
+- id: '517358689854'
+  say: can you open spotify for me
+- id: 3c27b3b3a308
+  say: I wanna write some code, get vs code going
+- id: e20aad9b99bd
+  say: launch fusion
+- id: bb63ba34e52d
+  say: pop open my files
+- id: d242b749de1e
+  say: take me to the settings app
+- id: 2219f51dfb63
+  say: let's play some games, open steam
+- id: ac06b82c61af
+  say: open up paint would you
+- id: 195c7c2acce4
+  say: get matlab running
+- id: 2e8432cb73af
+  say: open cursor
+- id: 653602f98fe8
+  say: put on netflix
+- id: 5369a49af79f
+  say: open edge
+- id: 4dc4e84fbb36
+  say: launch the microsoft store
+- id: 382a338647de
+  say: open claude
+- id: 5871af5f6473
+  say: can you get chrome open
+- id: e67411ec1c48
+  say: open control panel
+- id: b4a1a6c71935
+  say: open onedrive
+- id: e07e2d58324a
+  say: I need to check my assignments on canvas
+- id: ca30924b05be
+  say: open google docs
+- id: b46930bc5cde
+  say: go to stack overflow
+- id: 52e9e999dcc0
+  say: open linkedin
+- id: c8b20cfbae46
+  say: open google maps
+- id: 01958ced03da
+  say: go back to fusion
+- id: 5a9a18ee6e19
+  say: back to my notes
+- id: ff288b73335e
+  say: quit notepad
+- id: 8b6fb82cee1c
+  say: kill spotify
+- id: f038c9298463
+  say: close this window
+- id: 77ea203f3c6a
+  say: can you close the music app
+- id: fe75187a2a08
+  say: make chrome full screen
+- id: a6203857f79e
+  say: snap notepad to the right half of the screen
+- id: 089d60b6fdce
+  say: stick fusion on the left
+- id: f4d0cff78e29
+  say: center this window
+- id: 47918a571799
+  say: put notepad in the middle of the screen
+- id: 32cfb03c0372
+  say: restore the window
+- id: a5603b2ecebb
+  say: unmaximize this
+- id: 6de5b0bda471
+  say: put fusion on the left and claude on the right
+- id: 08fd1b86a164
+  say: chrome and claude side by side
+- id: 83df3dfb5d05
+  say: can you tile claude and notepad next to each other
+- id: 6f097eae4741
+  say: look for usb c hubs on amazon
+- id: 8e85b6482d86
+  say: show me pictures of golden retrievers
+- id: ff040d717d1d
+  say: where's the nearest coffee shop on maps
+- id: b3b30cd7abbf
+  say: search the web for ros2 humble install guide
+- id: 295da2ff3936
+  say: search for thermodynamics lecture notes
+- id: 1a3ecf760ecb
+  say: youtube how to tie a tie
+- id: 1f3d06847ada
+  say: ditch this tab
+- id: ae7cc255304a
+  say: go to the next tab over
+- id: a7cc1f496861
+  say: previous tab please
+- id: 01bc7e979c27
+  say: oops I closed that tab, get it back
+- id: 749060de4990
+  say: take me back a page
+- id: 287e2ce4245a
+  say: scroll down a bit
+- id: 7998f1019b48
+  say: scroll up a little
+- id: 4bf06f0533b6
+  say: put thanks so much in the box
+- id: 79fe8c33ea77
+  say: write dear professor
+- id: eeab24386775
+  say: hit escape
+- id: 079df2543ce9
+  say: paste it
+- id: faaf90fbff4d
+  say: select everything
+- id: bd45ee5ee4b4
+  say: crank the volume
+- id: c84151af031e
+  say: make it quieter
+- id: 87f4d14fa950
+  say: I can barely hear it
+- id: 5cd9d1a38e40
+  say: skip this song
+- id: 70cd046f7601
+  say: next track
+- id: d39d5970a7af
+  say: play the previous song
+- id: aea6a2afc9de
+  say: start dictation
+- id: 32bc3832e8c6
+  say: open a new google doc
+- id: 07447beaf737
+  say: open chrome and go to youtube
+- id: 7555c4ca60d9
+  say: open fusion then put it on the left
+- id: f728d1061d53
+  say: can you pull that one up
+- id: 960f2240da89
+  say: bring up the other one
+- id: 0212cda131af
+  say: open my stuff
+- id: 0253aa4934a7
+  say: hit the log in button
+- id: f593727d4076
+  say: click on the reply button under the first comment
+- id: 98c692ee9f3f
+  say: jump to the part about pricing
+- id: cbf924079215
+  say: type thermodynamics into the search box
+- id: 1f245b248892
+  say: what's due this week
+- id: 357d59491ac0
+  say: what's coming up on canvas
+- id: 8f8484ade964
+  say: click on my assignment for today
+- id: 0c8012680f47
+  say: what does my homework for today say
+- id: 9a1b6a9064c9
+  say: have chatgpt explain the difference between tcp and udp
+- id: 6136ca03671b
+  say: on claude, plan my study schedule for finals week
+- id: f0fbb4ed6512
+  say: explain how a kalman filter works
+- id: 81f1502015b3
+  say: show me the numbers
+- id: 4254ab1041c4
+  say: double click 3
+- id: 5fdfcbb3ba4f
+  say: give me the grid
+- id: c06d8b3b83cc
+  say: open the projects folder with a double click
+- id: 0453380f0a5e
+  say: keep going down the page, slowly
+- id: c2623e0c1ed6
+  say: skip ahead to page thirty one
+- id: 3e79aa651feb
+  say: go to page 7
+- id: 60a00135fbe8
+  say: take a picture with the webcam
+- id: 0e3288685b6c
+  say: go up one folder
+- id: 11db404f7bc6
+  say: what can I say
+- id: f885dbb948d7
+  say: walk me through adding a page number
+- id: b7eb3b5fdd94
+  say: where is the print setting
+- id: dfe8190d7a0f
+  say: just do it
+- id: 39046e7d3db7
+  say: proofread this for me
+- id: 5247ed611df5
+  say: put that in french
+- id: 29b0d18f9b83
+  say: expand on this a bit
+- id: 6cca1d4a0321
+  say: change my desktop wallpaper
+- id: 6a3b31c62bd0
+  say: I clicked on the wrong link earlier
+- id: 5a024a56e5c2
+  say: my assignment for today took forever
+- id: 800dc9eed2ee
+  say: that comment section was wild
+- id: 93c07c040b8b
+  say: I was gonna open a bakery downtown someday
+- id: 064b55bde9e8
+  say: she said we have to close the deal by friday
+- id: 74340b87da17
+  say: the volume of that cylinder is twelve cubic inches
+- id: 6463fbc7149c
+  say: did you see the new tab design they rolled out
+- id: '680304929392'
+  say: turn left at the next light
+- id: 48e6a1943abc
+  say: you gotta maximize your potential bro
+- id: be4daca3eac2
+  say: he totally minimized the problem in the meeting
+- id: fd9f66cac441
+  say: I could scroll through tiktok all night
+- id: efa6fb3bc3e2
+  say: claude helped me a ton with my essay yesterday
+- id: fb1e8186cde1
+  say: I think notepad is underrated honestly
+- id: 8f30e232652b
+  say: the professor told us to look up the answer ourselves
+- id: c4f97305da08
+  say: we went back to the restaurant from last week
+- id: 39f60eefbb40
+  say: that movie was so loud in the theater
+- id: 44268be80e2b
+  say: did you finish the thermo homework
+- id: 7b9d5e136fd6
+  say: the window in my room won't close all the way
+- id: 097fe35a7178
+  say: move the couch a little to the left
+- id: 8fd5993d4406
+  say: I'm going back home for thanksgiving
+- id: 61bc1a736e17
+  say: the robot keeps snapping to the left when it turns
+- id: ff7d1a3b157f
+  say: can you believe it's already november
+- id: b8c9d2c65ff0
+  say: thanks
+- id: 582f1a8718f2
+  say: copy that, over and out
+- id: 2b39d5d62bbb
+  say: I'll paste the notes in the group chat later
+- id: 398f028e8c85
+  say: that page took forever to load
+- id: ab7edbc9d5ff
+  say: my sister switched schools this year
+- id: c0ebbe89f9ab
+  say: I have to search the whole house for my keys
+- id: dcad542fdc3a
+  say: my computer went to sleep during the exam
+- id: 3a11ff288eea
+  say: page twelve of the textbook is so confusing
+- id: a3f564256117
+  say: my professor said my essay was too formal
+- id: b889c806db26
+  say: I need to rewrite my resume this weekend
+- id: 5f7ee02a4b3f
+  say: the translation in the subtitles was terrible

@@ -1,0 +1,13 @@
+# Thresholds fitted from data (rule 10). Each value says how it was set; refit with scripts/fit_thresholds.py.
+# Method parameters (bootstrap rounds, seed) are fixed choices, not fitted thresholds.
+compare:
+  bootstrap_rounds: 2000
+  seed: 20261129
+  tier0:
+    max_false_action_rise: 0
+    fitted:
+      date: '2026-11-29'
+      how: 'Tier 0 on the dev split, 5 runs; allowed rise = largest run-to-run difference in negatives'' false actions (counts
+        seen: [0, 0, 0, 0, 0])'
+      split: dev
+      data: d08c864c4756
