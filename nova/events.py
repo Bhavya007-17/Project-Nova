@@ -154,7 +154,7 @@ class Gated:
 
 @dataclass(frozen=True)
 class TalkChanged:
-    """A talk session (SPEC §5) opened, closed, or its idle clock moved. Drives the session pill."""
+    """A talk session (SPEC §5) opened, closed, or its idle clock moved. The island shows listening between its clauses."""
 
     what: str  # opened | closed | paused | resumed | closing
     # opened: copilot | chord | wake | named · closed: phrase | tap | Esc | stop button | idle | off | asleep |
@@ -285,8 +285,8 @@ class PinToggled:
 class IslandAction:
     """He answered in the island without speaking (the island never takes focus; keys come from the hook).
 
-    what: yes | no | choice (index = 0-based) | retry | show-me | chip (chip = its id) | stop-session (the session
-    pill's stop button: closes the talk session like Esc) | stop / do-it (guide mode's buttons: end the guide, or
+    what: yes | no | choice (index = 0-based) | retry | show-me | chip (chip = its id) | stop-session (closes the
+    talk session like Esc) | stop / do-it (guide mode's buttons: end the guide, or
     let Nova do the rest). via: click | key.
     """
 

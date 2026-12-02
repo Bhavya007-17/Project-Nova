@@ -660,7 +660,7 @@ def test_a_fallback_answer_counts_ollamas_copy_until_the_child_takes_over(both):
     _Both.ps = ["qwen:4b"]
     runtime = ["ollama"]
     server = FakeServer(both)
-    client = LlamaClient(f"http://127.0.0.1:{both}", server, lambda: runtime[0])
+    client = LlamaClient(f"http://127.0.0.1:{both}", server, lambda: runtime[0], background=lambda job: job())
     assert json.loads(client.generate("qwen:4b", "P").text) == {"via": "ollama"}
     runtime[0] = "auto"
     assert [row.name for row in client.loaded()] == ["qwen:4b"]  # Ollama answered: its copy is the model

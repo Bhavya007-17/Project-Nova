@@ -71,7 +71,7 @@ class Dictation:
 class SessionSettings:
     """Talk sessions (SPEC §5): the mic stays open across commands until he closes it or goes quiet."""
 
-    idle_s: float = 30.0  # close after this long without an accepted command (the pill shrinks over the last 5 s)
+    idle_s: float = 30.0  # close after this long without an accepted command
 
 
 @dataclass(frozen=True)
@@ -152,7 +152,7 @@ dictation:
 
 # Talk sessions: tap Copilot or say "Nova" to open one; "that's all", a tap or Esc closes it.
 session:
-  idle_s: 30               # close after this long without a command (the pill shrinks over the last 5 s)
+  idle_s: 30               # close after this long without a command
 """
 
 

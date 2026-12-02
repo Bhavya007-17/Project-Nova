@@ -19,7 +19,6 @@ from ..events import (
     Asking,
     BrainProgress,
     BrainStatus,
-    ClausesSkipped,
     CommandFinished,
     ConfigChanged,
     DictatedText,
@@ -54,7 +53,6 @@ ACCENTS = {  # one accent per state (iOS dark-mode system colours)
     "dictating": "#FF9F0A",  # orange
     "done": "#30D158",  # green
     "passthrough": "#BF5AF2",  # another app has the mic
-    "session": "#0A84FF",  # a talk session is open: the mic stays open between commands
     "guide": "#64D2FF",  # guide mode: a ring on screen waits for his click (the overlay's ring colour)
 }
 EXPANDED = frozenset({"confirm", "clarify", "error"})
@@ -62,12 +60,6 @@ BUTTONS = {"confirm": ("No", "Yes"), "error": ("Try again", "Show me"), "guide":
 TEACHING_NOTE = "Recording — do it, narrate if you like, say “done”"
 PASSTHROUGH_END = "tap Copilot to end"
 MAX_CHOICES = 4
-# Talk sessions (Stage 07b). The machine has no "session" state: while a talk is open, these machine states
-# show as the one session pill (so it never collapses between clauses); confirm, clarify and dictating keep
-# their own faces and the pill comes back after them.
-IN_SESSION = frozenset({"idle", "listening", "thinking", "acting", "done", "error"})
-BENEATH = frozenset({"thinking", "acting", "done", "error"})  # what the pill's second row shows
-MAX_SKIPPED = 44  # chars of "Skipped: …" (the pill is ~420 px wide and the failed step's result sits beside it)
 # Guide mode (Stage 07d) runs inside the machine's acting: the step he should click replaces the step line.
 GUIDED = frozenset({"acting", "confirm", "clarify"})  # machine states a guide lives through (a Nova step may ask)
 
@@ -105,10 +97,7 @@ class View:
     warming: bool = False  # thinking, but the local model is cold and loading first: "Warming up…" instead of words
     under: str = ""  # while warming: his command, shown again once the model is loaded
     machine: str = "idle"  # the state machine's own state (the island's differs while a talk is open)
-    talk: bool = False  # a talk session is open (SPEC §5)
-    closing: bool = False  # its idle close is under 5 s away: the pill shrinks
-    beneath: str = ""  # the session pill's second row: thinking | acting | done | error | "" (none)
-    skipped: str = ""  # "Skipped: a, b…": what a stopped session queue won't run (until the next command)
+    talk: bool = False  # a talk session is open (SPEC §5): between clauses the mic is open, so it shows listening
     guide: str = ""  # guide mode: the ringed step ("2 · Click “Word wrap”")
     hint: str = ""  # guide mode: a nudge or what a wrong click did (the step stays)
     told: bool = False  # the brain-offline note was shown in full since the status last changed (BRAIN_SHORT after)
@@ -139,7 +128,7 @@ class View:
         """Something to click or drag: buttons, choices, chips, the pinned pill (otherwise clicks go through)."""
         return (
             bool(self.buttons) or (self.state == "clarify" and bool(self.choices)) or bool(self.chips)
-            or (self.pinned and self.open) or self.state == "session"  # the session pill's stop button
+            or (self.pinned and self.open)
         )
 
     @property
@@ -204,14 +193,13 @@ def _resting(view: View) -> str:
 def _state(view: View, event: StateChanged) -> View:
     if (event.new == "off") != view.off:
         view = replace(view, off=event.new == "off")
-    before = view.machine
-    if event.new != before:
+    if event.new != view.machine:
         view = replace(view, machine=event.new)
     if view.guide and event.new not in GUIDED:
         view = replace(view, guide="", hint="")  # the command ended: so did its guide
-    if view.talk and event.new in IN_SESSION:
-        return _in_session(view, event.new, event.why, before)
     new = event.new if event.new in _SHOWN else _resting(view)
+    if view.talk and event.new == "idle" and not view.off:
+        new = "listening"  # a talk keeps the mic open between clauses
     if new == "acting" and view.guide:
         new = "guide"
     if new == view.state:
@@ -234,6 +222,8 @@ def _state(view: View, event: StateChanged) -> View:
         view = replace(view, question=view.question or event.why)
     elif new == "thinking" and view.state in ("hidden", "idle", "done", "error"):
         view = replace(_session(view), warming=view.warming)  # a command without a session: it arrives with Gated
+    elif new == "thinking" and view.state == "acting" and view.talk:
+        view = replace(view, steps=(), step=0, result="", icon="", question="", choices=())  # a talk's next clause
     if new == "thinking" and view.warming:
         view = _warming(view)
     return replace(view, state=new)
@@ -242,63 +232,29 @@ def _state(view: View, event: StateChanged) -> View:
 # --- talk sessions ------------------------------------------------------------------------------------------
 
 
-def _in_session(view: View, new: str, why: str, before: str) -> View:
-    """The machine moved while a talk is open: the same pill stays, only its second row changes.
-
-    Row 1 (his words) is never cleared here: they keep rolling, and the final that started a clause
-    arrives before the move to thinking."""
-    if new != "thinking" and view.warming:
-        view = replace(view, warming=False, under="")
-    if new == "thinking" and before not in ("thinking", "confirm", "clarify"):
-        # the next clause: its own steps and result (an answer to a question goes back to the same command)
-        view = replace(view, steps=(), step=0, result="", icon="", question="", choices=())
-    elif new == "done":
-        view = replace(view, result=view.result or why, icon=view.icon if view.icon in ("ok", "skill") else "ok")
-    elif new == "error":
-        view = replace(view, result=view.result or why, icon="fail")
-    if view.state == "dictating":  # back from dictation: what was typed isn't something he said to Nova
-        view = replace(view, words="", final=False, fresh=0, windowed=False)
-    return replace(view, state="session", beneath=new if new in BENEATH else "")
-
-
 def _talk(view: View, event: TalkChanged) -> View:
+    """A talk opened or closed (its idle clock changes nothing on screen)."""
     if event.what == "opened":
         return _opened(view)
-    if not view.talk:
-        return view
-    if event.what == "closing":
-        return replace(view, closing=True)
-    if event.what in ("paused", "resumed"):  # something happened: the clock stopped or starts again from full
-        return replace(view, closing=False)
-    if event.what == "closed":
+    if event.what == "closed" and view.talk:
         return _closed(view)
     return view
 
 
 def _opened(view: View) -> View:
-    view = replace(view, talk=True, closing=False, skipped="", beneath="")
+    view = replace(view, talk=True)
     if view.machine not in ("thinking", "acting"):  # "Nova, <command>": keep the command that opened it
-        view = _session(view)  # fresh words for the session
-    if view.off or view.machine not in IN_SESSION:
-        return view  # confirm / clarify / dictating keep their face; the pill comes after
-    return replace(view, state="session", beneath=view.machine if view.machine in BENEATH else "")
+        view = _session(view)  # fresh words for the talk
+    if view.off or view.machine not in ("idle", "listening"):
+        return view  # a command, question or dictation keeps its face; listening comes after
+    return replace(view, state="listening")
 
 
 def _closed(view: View) -> View:
-    view = replace(view, talk=False, closing=False, beneath="", skipped="")
-    if view.state != "session":
-        return view
-    shown = view.machine if view.machine in _SHOWN else _resting(view)
-    if shown == "acting" and view.guide:
-        shown = "guide"
-    view = replace(view, state=shown)  # a step still running (tap close) shows its own face
-    return _warming(view) if shown == "thinking" and view.warming else view
-
-
-def _skipped(view: View, event: ClausesSkipped) -> View:
-    if not event.texts:
-        return view
-    return replace(view, skipped=cut("Skipped: " + ", ".join(event.texts), MAX_SKIPPED))
+    view = replace(view, talk=False)
+    if view.state == "listening" and view.machine != "listening":
+        return replace(view, state=_resting(view))
+    return view  # a step still running (tap close) keeps its own face
 
 
 def _guiding(view: View, event: Guiding) -> View:
@@ -318,29 +274,19 @@ def _guiding(view: View, event: Guiding) -> View:
     return view
 
 
-def cut(text: str, limit: int) -> str:
-    """``text`` in at most ``limit`` chars, cut at a word with "…" (QML elides further if it must)."""
-    if len(text) <= limit:
-        return text
-    head = text[: limit - 1]
-    if " " in head:
-        head = head.rsplit(" ", 1)[0]
-    return head.rstrip(" ,") + "…"
-
-
 def _older(view: View, utterance: int) -> bool:
     return view.utterance is not None and utterance < view.utterance
 
 
 def _talk_gated(view: View, event: Gated) -> View:
     """Inside a talk only an accepted clause shows (small talk and "stop" change nothing)."""
-    if not event.accepted or event.wake_only:
+    if not event.accepted or event.wake_only or not event.text or view.state == "dictating":
         return view
-    if view.skipped:
-        view = replace(view, skipped="")  # the next command: what was skipped is old news
-    if view.state == "dictating" or not event.text or _older(view, event.utterance):
+    if _older(view, event.utterance):
         return view
-    return _words(view, event.text, event.utterance, final=True)  # warming doesn't hide it: row 2 says so
+    if view.warming and view.state == "thinking":
+        return replace(view, under=event.text)  # shown once the model is loaded
+    return _words(view, event.text, event.utterance, final=True)
 
 
 def reduce(view: View, event: object) -> View:
@@ -349,19 +295,13 @@ def reduce(view: View, event: object) -> View:
     state = view.state
     if isinstance(event, TalkChanged):
         return _talk(view, event)
-    if isinstance(event, ClausesSkipped):
-        return _skipped(view, event)
     if isinstance(event, Guiding):
         return _guiding(view, event)
-    if isinstance(event, PartialTranscript):  # a talk keeps the mic open: his words roll in whatever Nova does
-        if (state in ("listening", "dictating") or view.talk) and not _older(view, event.utterance):
+    if isinstance(event, PartialTranscript):
+        if state in ("listening", "dictating") and not _older(view, event.utterance):
             return _words(view, event.text, event.utterance, final=False, windowed=event.windowed)
         return view
     if isinstance(event, FinalTranscript):
-        if view.talk:
-            if state != "dictating" and event.text and not _older(view, event.utterance):
-                return _words(view, event.text, event.utterance, final=True)
-            return view
         mine = view.utterance is None or event.utterance == view.utterance
         newer = view.utterance is not None and event.utterance > view.utterance and state == "listening"
         if state in ("listening", "thinking") and (mine or newer) and event.text and not view.warming:

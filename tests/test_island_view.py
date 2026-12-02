@@ -324,7 +324,7 @@ def test_other_brain_progress_leaves_the_view_alone():
     assert reduce(view, BrainProgress("acting")) == view
 
 
-# --- talk sessions (Stage 07b): the session pill ---------------------------------------------------------------
+# --- talk sessions (Stage 07b): the usual faces, and listening between clauses ---------------------------------
 
 
 def talk(what, why="", closes_at=30.0):
@@ -345,159 +345,139 @@ def opened(view=READY):
 
 
 def running(view, utterance, text, steps, index=0):
-    """One clause from thinking to acting (his words are already on the pill)."""
+    """One clause from thinking to acting."""
     return feed(view, go(view.machine, "thinking"), clause(utterance, text, index), StepsChanged(steps),
                 go("thinking", "acting"))
 
 
-def test_talk_opened_shows_the_session_pill():
+def test_talk_opened_shows_the_listening_face():
     view = feed(READY, go("idle", "listening", "Copilot key"), partial(1, "um"))
     view = reduce(view, talk("opened", "copilot"))
-    assert view.state == "session" and view.talk and view.open and view.visible and not view.expanded
-    assert view.words == "" and view.placeholder == "Listening…"  # fresh words for the session
-    assert view.accent == ACCENTS["listening"] and view.beneath == "" and not view.closing
+    assert view.state == "listening" and view.talk and view.open and view.visible and not view.expanded
+    assert view.words == "" and view.placeholder == "Listening…"  # fresh words for the talk
+    assert view.accent == ACCENTS["listening"] and not view.interactive  # no buttons: tap, Esc or "that's all" closes
     view = reduce(view, go("listening", "idle", "talk session"))
-    assert view.state == "session" and view.visible
+    assert view.state == "listening" and view.visible  # the mic is still open
+    named = reduce(READY, talk("opened", "named"))
+    assert named.state == "listening" and named.words == ""
 
 
-def test_idle_inside_a_session_keeps_the_pill():
+def test_idle_inside_a_talk_goes_back_to_listening():
     view = feed(opened(), final(1, "Open Notepad."))
     view = running(view, 1, "Open Notepad", ("Notepad",))
     view = feed(view, CommandFinished(True, "Opened Notepad"), go("acting", "done"), talk("resumed", "done"))
+    assert view.state == "done" and view.result == "Opened Notepad" and view.accent == ACCENTS["done"]
     view = reduce(view, go("done", "idle"))
-    assert view.state == "session" and view.visible and view.beneath == ""  # the pill never collapses between clauses
-    assert view.words == "Open Notepad"  # row 1 keeps his last words
+    assert view.state == "listening" and view.visible  # never collapses between clauses
+    assert view.words == "" and view.placeholder == "Listening…"  # ready for the next one
     stopped = feed(opened(), final(2, "Open Fusion."))
     stopped = reduce(running(stopped, 2, "Open Fusion", ("Fusion",)), go("acting", "idle", "stopped"))
-    assert stopped.state == "session" and stopped.beneath == ""
+    assert stopped.state == "listening" and stopped.steps == ()
 
 
-def test_done_inside_a_session_shows_the_result_under_the_words():
-    view = feed(opened(), final(1, "Open Notepad and then create a new note."), talk("paused", "running"),
-                go("idle", "thinking"), clause(1, "Open Notepad"))
-    assert (view.state, view.beneath, view.words) == ("session", "thinking", "Open Notepad")
+def test_each_clause_shows_its_own_faces():
+    view = feed(opened(), final(1, "Open Notepad and then create a new note."), talk("paused", "running"))
+    assert view.state == "listening" and view.words == "Open Notepad and then create a new note." and view.final
+    view = feed(view, go("idle", "thinking"), clause(1, "Open Notepad"))
+    assert (view.state, view.words) == ("thinking", "Open Notepad")
     view = feed(view, StepsChanged(("Notepad",)), go("thinking", "acting"))
-    assert view.beneath == "acting" and view.steps == ("Notepad",)
+    assert view.state == "acting" and view.steps == ("Notepad",)
     view = feed(view, CommandFinished(True, "Opened Notepad"), go("acting", "thinking"), clause(1, "create a new note", 1))
-    assert (view.beneath, view.steps, view.result, view.icon) == ("thinking", (), "", "")  # the next clause starts clean
+    assert (view.state, view.steps, view.result, view.icon) == ("thinking", (), "", "")  # the next clause starts clean
     assert view.words == "create a new note"
     view = feed(view, StepsChanged(("Notepad", "new note"), 1), go("thinking", "acting"),
                 CommandFinished(True, "New note in Notepad"), go("acting", "done"), talk("resumed", "done"))
-    assert (view.state, view.beneath, view.icon, view.result) == ("session", "done", "ok", "New note in Notepad")
-    assert view.words == "create a new note" and view.accent == ACCENTS["listening"]  # still the session's blue pill
+    assert (view.state, view.icon, view.result) == ("done", "ok", "New note in Notepad")
     assert reduce(feed(opened(), go("idle", "thinking")), go("thinking", "done", "Opened it")).result == "Opened it"
 
 
-def test_live_words_roll_in_every_state_while_talking():
+def test_words_roll_in_only_while_listening():
     view = running(feed(opened(), final(1, "Open Fusion.")), 1, "Open Fusion", ("Fusion",))
-    view = reduce(view, partial(2, "snap it"))
-    assert view.words == "snap it" and not view.final  # acting, and his next words still roll in
-    view = reduce(view, partial(2, "snap it to the left"))
-    assert view.fresh == len("snap it")
+    assert reduce(view, partial(2, "snap it")) == view  # acting: the step line stays put
+    assert reduce(view, final(2, "Snap it to the left.")) == view
+    view = reduce(view, go("acting", "idle"))
+    view = feed(view, partial(2, "snap it"), partial(2, "snap it to the left"))
+    assert view.words == "snap it to the left" and view.fresh == len("snap it") and not view.final
     view = reduce(view, final(2, "Snap it to the left."))
     assert view.words == "Snap it to the left." and view.final
     assert reduce(view, clause(1, "an older clause", 1)).words == "Snap it to the left."  # what he says now stays
     assert reduce(view, partial(1, "late words")).words == "Snap it to the left."
-    asking = feed(view, Asking("confirm", "Close Fusion without saving?"), go("acting", "confirm"), partial(3, "yes close it"))
-    assert asking.state == "confirm" and asking.words == "yes close it"
     heard = reduce(opened(), final(4, "Great, okay."))
     assert heard.words == "Great, okay."
     assert reduce(heard, small_talk(4, "Great, okay.")) == heard  # dropped small talk changes nothing on screen
     assert reduce(heard, clause(4, "", accepted=False, via="stop")) == heard
 
 
-def test_closing_shrinks_and_closed_hides():
-    view = reduce(opened(), talk("closing", "idle"))
-    assert view.closing and view.state == "session"
+def test_the_idle_clock_changes_nothing_and_closed_hides():
+    view = opened()
+    assert reduce(view, talk("closing", "idle")) == view
+    assert feed(view, talk("paused", "running"), talk("resumed", "done")) == view
     view = reduce(view, talk("closed", "idle"))
-    assert view.state == "hidden" and not view.talk and not view.closing and not view.visible
-    assert view.beneath == "" and view.skipped == ""
+    assert view.state == "hidden" and not view.talk and not view.visible
     pinned = reduce(opened(reduce(READY, PinToggled(1.0))), talk("closed", "Esc"))
     assert pinned.state == "idle" and pinned.visible  # back to the pinned status pill
     tapped = running(feed(opened(), final(1, "Open Fusion.")), 1, "Open Fusion", ("Fusion",))
     tapped = reduce(tapped, talk("closed", "tap"))  # the running step goes on: its own face
     assert tapped.state == "acting" and tapped.steps == ("Fusion",) and not tapped.talk
     assert reduce(tapped, go("acting", "idle")).state == "hidden"
-    assert reduce(READY, talk("closing", "idle")) == READY  # no session: nothing to shrink
+    assert reduce(READY, talk("closing", "idle")) == READY
+    assert reduce(READY, talk("closed", "idle")) == READY
 
 
-def test_paused_cancels_the_shrink():
-    view = feed(opened(), talk("closing", "idle"), talk("paused", "running"))
-    assert not view.closing and view.state == "session"
-    view = feed(view, talk("resumed", "ignored"), talk("closing", "idle"))
-    assert view.closing
-    assert not reduce(view, talk("resumed", "name")).closing
-
-
-def test_skipped_clauses_show_under_the_error():
-    view = feed(opened(), final(1, "Open the notes app, then create a new note and make the title say hello."),
-                go("idle", "thinking"), clause(1, "open the notes app"), CommandFinished(False, "Couldn't find the notes app"),
-                go("thinking", "error"),
-                ClausesSkipped(("create a new note", "make the title say hello"), "the step before it didn't finish", 0.0),
+def test_a_failed_clause_shows_the_error_face():
+    view = feed(opened(), final(1, "Open the notes app, then create a new note."), go("idle", "thinking"),
+                clause(1, "open the notes app"), CommandFinished(False, "Couldn't find the notes app"),
+                go("thinking", "error"), ClausesSkipped(("create a new note",), "the step before it didn't finish", 0.0),
                 talk("resumed", "done"))
-    assert (view.state, view.beneath, view.icon, view.result) == ("session", "error", "fail", "Couldn't find the notes app")
-    assert view.skipped == "Skipped: create a new note, make the title…"  # cut to fit
-    assert not view.expanded and view.buttons == () and view.accent == ACCENTS["listening"]
-    view = reduce(view, go("error", "idle"))
-    assert view.state == "session" and view.skipped  # still says what didn't run until the next command
-    assert reduce(view, small_talk(2, "great")).skipped
-    view = feed(view, go("idle", "thinking"), clause(3, "open chrome"))
-    assert view.skipped == ""
-    stopped = reduce(opened(), ClausesSkipped(("open x.com",), "stopped", 0.0))
-    assert stopped.skipped == "Skipped: open x.com" and stopped.beneath == ""
-    assert reduce(stopped, ClausesSkipped((), "stopped", 0.0)) == stopped
+    assert (view.state, view.icon, view.result) == ("error", "fail", "Couldn't find the notes app")
+    assert view.expanded and view.buttons == ("Try again", "Show me")
+    assert reduce(view, go("error", "idle")).state == "listening"
 
 
-def test_confirm_inside_a_session_still_expands():
+def test_confirm_inside_a_talk_still_expands():
     view = running(feed(opened(), final(1, "Close Notepad.")), 1, "Close Notepad", ("Notepad",))
     view = feed(view, Asking("confirm", "Close Notepad without saving?"), go("acting", "confirm"))
     assert view.state == "confirm" and view.expanded and view.buttons == ("No", "Yes") and view.talk
     assert view.question == "Close Notepad without saving?" and view.accent == ACCENTS["confirm"]
     view = reduce(view, go("confirm", "acting"))
-    assert (view.state, view.beneath, view.steps) == ("session", "acting", ("Notepad",))  # the same command goes on
+    assert (view.state, view.steps) == ("acting", ("Notepad",))  # the same command goes on
     view = feed(view, CommandFinished(True, "Closed Notepad"), go("acting", "done"))
-    assert view.result == "Closed Notepad" and view.beneath == "done"
+    assert view.state == "done" and view.result == "Closed Notepad"
     asked = feed(opened(), go("idle", "thinking"), Asking("clarify", "Which Chrome?", ("A", "B")), go("thinking", "clarify"))
     assert asked.state == "clarify" and asked.choices == ("A", "B")
     assert reduce(asked, go("clarify", "thinking")).question == "Which Chrome?"  # his answer goes back: same command
 
 
-def test_dictating_inside_a_session_then_back_to_the_pill():
+def test_dictating_inside_a_talk_then_back_to_listening():
     view = feed(opened(), final(1, "Type this hello world."), talk("paused", "running"), go("idle", "thinking"),
                 clause(1, "type this hello world"), talk("paused", "dictating"), go("thinking", "dictating"))
     assert view.state == "dictating" and view.accent == ACCENTS["dictating"] and view.placeholder == "Dictating…"
     view = feed(view, final(2, "raw words"), DictatedText(2, "Hello world.", 0.0))
     assert view.words == "Hello world."
     view = feed(view, go("dictating", "idle", "tap"), talk("resumed", "done"))
-    assert (view.state, view.beneath, view.words) == ("session", "", "") and view.placeholder == "Listening…"
-    assert reduce(view, partial(1, "older words")).words == ""
+    assert (view.state, view.words) == ("listening", "") and view.placeholder == "Listening…"
     assert reduce(view, partial(3, "open chrome")).words == "open chrome"
 
 
-def test_the_session_pill_takes_clicks():
-    view = opened()
-    assert view.interactive and view.buttons == ()  # the stop button
-    assert view.interactive == reduce(view, go("idle", "thinking")).interactive
-    assert not reduce(view, talk("closed", "stop button")).interactive
-
-
-def test_warming_inside_a_session_keeps_his_words():
+def test_warming_inside_a_talk_says_so_then_shows_his_words():
     view = feed(opened(), final(1, "make this bigger"), go("idle", "thinking"), clause(1, "make this bigger"),
                 BrainProgress("warming", WARMING))
-    assert view.warming and view.words == "make this bigger" and view.beneath == "thinking"
+    assert view.state == "thinking" and view.warming and view.words == WARMING
     view = reduce(view, BrainProgress("thinking"))
     assert not view.warming and view.words == "make this bigger"
-    closed = feed(opened(), go("idle", "thinking"), clause(2, "make it red"), BrainProgress("warming", WARMING),
-                  talk("closed", "tap"))
-    assert closed.state == "thinking" and closed.words == WARMING  # its own face again: says why it waits
+    early = feed(opened(), go("idle", "thinking"), BrainProgress("warming", WARMING), clause(2, "make it red"))
+    assert early.words == WARMING and early.under == "make it red"  # shown once the model is loaded
+    assert reduce(early, BrainProgress("thinking")).words == "make it red"
+    closed = reduce(early, talk("closed", "tap"))
+    assert closed.state == "thinking" and closed.words == WARMING  # its own face: says why it waits
 
 
-def test_a_command_that_opens_the_session_keeps_its_words():
+def test_a_command_that_opens_the_talk_keeps_its_words():
     view = feed(READY, final(1, "Nova, open Chrome."), talk("opened", "named"), go("idle", "thinking", "wake"),
                 gated(1, "open chrome"))
-    assert (view.state, view.beneath, view.words) == ("session", "thinking", "open chrome")
+    assert (view.state, view.words) == ("thinking", "open chrome")
     late = feed(READY, go("idle", "thinking", "wake"), gated(1, "open chrome"), talk("opened", "named"))
-    assert (late.state, late.beneath, late.words) == ("session", "thinking", "open chrome")  # either order
+    assert (late.state, late.words) == ("thinking", "open chrome")  # either order
 
 
 # --- guide mode (Stage 07d): Nova rings each step and he clicks it ---------------------------------------------
@@ -533,13 +513,14 @@ def test_the_guide_ends_with_the_command():
     assert guided(stopped).state == "acting"  # the next command starts clean
 
 
-def test_guiding_inside_a_session_keeps_the_pill():
+def test_guiding_inside_a_talk_shows_the_guide_face():
     view = running(feed(opened(), final(1, "Show me how to turn on word wrap.")), 1, "show me how", ("Task",))
     view = reduce(view, Guiding(True, "1 · Click “View”"))
-    assert (view.state, view.beneath, view.guide) == ("session", "acting", "1 · Click “View”")
-    assert view.buttons == ()  # the pill's own stop button; "do it" / "stop" by voice
+    assert (view.state, view.guide) == ("guide", "1 · Click “View”") and view.buttons == ("Stop", "Do it")
     view = reduce(view, Guiding(False))
-    assert view.state == "session" and view.guide == ""
+    assert view.state == "acting" and view.guide == ""
+    view = feed(view, CommandFinished(True, "Word wrap is on"), go("acting", "done"), go("done", "idle"))
+    assert view.state == "listening" and view.guide == ""
     tapped = reduce(reduce(running(feed(opened(), final(2, "Show me.")), 2, "show me", ("Task",)),
                            Guiding(True, "1 · Click “View”")), talk("closed", "tap"))
-    assert tapped.state == "guide"  # the talk closed, the guide goes on: its own face
+    assert tapped.state == "guide"  # the talk closed, the guide goes on

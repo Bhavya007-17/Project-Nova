@@ -100,7 +100,7 @@ def _session() -> Scene:
     and "that's all" — events in the order the controller publishes them."""
     first = "Open Notepad and then create a new note."
     failing = "Open the notes app, then create a new note and make the title say hello."
-    return Scene("session", "tap Copilot: the session pill stays up, clause by clause; Stop closes it", (
+    return Scene("session", "tap Copilot: each clause shows its own faces, listening in between; tap closes it", (
         Beat(0.0, (Go("listening", "Copilot key"),)),
         Beat(0.15, (_talk("opened", "copilot"), Go("idle", "talk session"))),
         *_heard(30, "open notepad", "open notepad and then", "open notepad and then create a new note", final=first),

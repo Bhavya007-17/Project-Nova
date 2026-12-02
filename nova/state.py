@@ -61,7 +61,7 @@ NOTE_S = 3.0  # Done stays up this long when it also says a waiting command was 
 _KEEP_SPOKEN = 8  # utterances whose start / end are remembered until their finals arrive
 # Talk sessions (SPEC §5). The settings value (session.idle_s) replaces TALK_IDLE_S on the machine.
 TALK_IDLE_S = 30.0  # a talk closes after this long without a command (SPEC §5)
-TALK_WARN_S = 5.0  # the pill shrinks over the last 5 s before an idle close
+TALK_WARN_S = 5.0  # TalkChanged(closing) goes out this long before an idle close
 TALK_QUEUE_MAX = 8  # three clauses in one breath is normal; two breaths behind a slow launch still fit
 TALK_QUEUE_MAX_AGE_S = 30.0  # one 20 s app launch (Fusion) + two local-model plans + margin
 
