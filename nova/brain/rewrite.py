@@ -29,7 +29,7 @@ from typing import Any
 
 from .llm import DEFAULT_URL, LOAD_TIMEOUT_S, LLMCancelled, LLMError, Loader, Ollama, Reply, load_options
 from .prompt import dumps
-from .tier1 import Dialect, chatml, chatml_turn, dialect_for
+from .tier1 import Dialect, chatml, chatml_turn, model_dialect
 
 _log = logging.getLogger(__name__)
 
@@ -344,7 +344,7 @@ class Rewriter:
     def _dialect(self, client: Any, model: str) -> Dialect:
         dialect = self._dialects.get(model)
         if dialect is None:
-            dialect = dialect_for(client.show(model))
+            dialect = model_dialect(client, model)
             self._dialects[model] = dialect
         return dialect
 

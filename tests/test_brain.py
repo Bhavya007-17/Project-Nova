@@ -205,6 +205,26 @@ def test_keep_alive_is_forever_while_a_talk_is_open():
     assert brain._llm().keep_alive == "10m" and brain._tier1.warms == [False, True]  # re-arm only if resident
 
 
+def test_keep_alive_plugged_follows_the_power_and_a_talk_still_wins():
+    from dataclasses import replace
+
+    from nova.brain.brain import TALK_KEEP_ALIVE
+    from nova.config import Settings
+    from nova.events import TalkChanged
+
+    brain = bare_brain()
+    plugged = Settings()
+    plugged = replace(plugged, llm=replace(plugged.llm, keep_alive="plugged"))
+    brain._settings = lambda: plugged
+    power = [True]
+    brain._ac = lambda: power[0]
+    assert brain._llm().keep_alive == "24h"
+    power[0] = False
+    assert brain._llm().keep_alive == "10m"
+    brain._on_talk(TalkChanged("opened", "copilot", 30.0, 0.0))
+    assert brain._llm().keep_alive == TALK_KEEP_ALIVE
+
+
 def drain(brain):
     """Run the brain thread over what its queue holds (forget markers only in these tests), then stop it."""
     from nova.brain.brain import _STOP
@@ -304,6 +324,7 @@ def bare_brain():
     brain._commands = queue.SimpleQueue()
     brain._ends = {}
     brain._talk_open = False
+    brain._ac = lambda: True
     brain._tier1 = _FakeTier1()
     brain._router = Router()
     return brain

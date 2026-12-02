@@ -82,7 +82,7 @@ class Llm:
     cpu_model: str = "qwen3.5:2b-q4_K_M"
     device: str = "auto"  # auto | gpu | cpu
     runtime: str = "auto"  # auto | ollama | llama-server (auto: llama-server, Ollama when it can't run)
-    keep_alive: str = "10m"  # unload after this long unused
+    keep_alive: str = "10m"  # unload after this long unused; "plugged": warm on AC, 10m on battery (nova.power)
     headroom_gb: float = 1.0  # the GPU needs the model + this much free VRAM, else the CPU model runs
     timeout_s: float = 8.0
     simulate_free_vram_gb: float | None = None  # testing: pretend only this much VRAM is free
@@ -138,7 +138,7 @@ llm:
   device: auto             # auto | gpu | cpu
   runtime: auto            # auto | ollama | llama-server. auto = the llama-server that comes with Ollama
                            # (about 0.3 s faster per request); Ollama itself when that can't start
-  keep_alive: 10m          # unload the model after this long unused
+  keep_alive: 10m          # unload the model after this long unused. plugged = stay warm on AC, 10m on battery
   headroom_gb: 1.0         # GPU only if the model + this much VRAM is free
   timeout_s: 8.0
   # simulate_free_vram_gb: 0.5   # testing: pretend only this much VRAM is free
@@ -320,8 +320,8 @@ def _check_llm(llm: Llm) -> None:
         raise ConfigError(f"llm.device must be auto, gpu or cpu, not {llm.device!r}")
     if llm.runtime not in ("auto", "ollama", "llama-server"):
         raise ConfigError(f"llm.runtime must be auto, ollama or llama-server, not {llm.runtime!r}")
-    if not llm.keep_alive or not _DURATION.fullmatch(llm.keep_alive):
-        raise ConfigError(f"llm.keep_alive must look like 10m, 30s, 1h or 0, not {llm.keep_alive!r}")
+    if not llm.keep_alive or not (llm.keep_alive == "plugged" or _DURATION.fullmatch(llm.keep_alive)):
+        raise ConfigError(f"llm.keep_alive must be plugged or look like 10m, 30s, 1h or 0, not {llm.keep_alive!r}")
     if llm.headroom_gb < 0:
         raise ConfigError("llm.headroom_gb must be 0 or more")
     if not 1.0 <= llm.timeout_s <= 60.0:

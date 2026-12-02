@@ -44,6 +44,7 @@ from ..events import (
     AlwaysListeningChanged,
     Asking,
     BrainProgress,
+    BrainStatus,
     CommandFinished,
     ConfigChanged,
     DictatedText,
@@ -76,6 +77,7 @@ _EVENTS = (
     BrainProgress,  # "warming": the model is cold (Stage 07a)
     TalkChanged,  # a talk session: listening between clauses (Stage 07b)
     Guiding,  # guide mode's step line (Stage 07d)
+    BrainStatus,  # offline: the note in full once per change (fix F1)
 )
 _WDA_EXCLUDEFROMCAPTURE = 0x11
 _DWMWA_TRANSITIONS_FORCEDISABLED = 3

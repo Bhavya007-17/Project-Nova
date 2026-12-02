@@ -12,7 +12,8 @@ from nova.actions.context import AppWindow, Context, Tab
 from nova.actions.native import Win
 from nova.brain import prompt
 from nova.brain.llm import NUM_CTX, LLMCancelled, LLMError, Loaded, Loader, Ollama, Reply, is_cloud, load_options, reply_of
-from nova.brain.tier1 import Dialect, Seen, Thought, Tier1, chatml, chatml_turn, dialect_for
+from nova.brain.store import THINKING_PARSERS, Local
+from nova.brain.tier1 import Dialect, Seen, Thought, Tier1, chatml, chatml_turn, dialect_for, dialect_of, model_dialect
 from nova.brain.validate import check_llm
 from nova.config import Llm
 from nova.governor import ALL_LAYERS, Choice
@@ -216,6 +217,43 @@ def test_dialects_by_family():
     assert dialect_for({"details": {"family": "qwen2"}, "capabilities": ["completion"]}) == Dialect(True, False)
     assert dialect_for({"details": {"family": "gemma4"}, "capabilities": ["thinking"]}) == Dialect(False, False)
     assert dialect_for({}) == Dialect(False, False)
+
+
+# /api/show (details.family, capabilities) and the store's config for every local model on the reference laptop,
+# recorded 2026-12-01 with Ollama 0.30 (fix F1). The store's dialect must equal the one show() gives.
+SHOWN = [
+    # name, family, parser, renderer, capabilities
+    ("qwen3.5:4b", "qwen35", "qwen3.5", "qwen3.5", ["completion", "vision", "tools", "thinking"]),
+    ("qwen3.5:2b-q4_K_M", "qwen35", "qwen3.5", "qwen3.5", ["completion", "vision", "tools", "thinking"]),
+    ("qwen2.5:7b", "qwen2", "", "", ["completion", "tools"]),
+    ("gemma4:e4b", "gemma4", "gemma4", "gemma4", ["completion", "vision", "audio", "tools", "thinking"]),
+    ("llama3:latest", "llama", "", "", ["completion"]),
+]
+
+
+@pytest.mark.parametrize(("name", "family", "parser", "renderer", "caps"), SHOWN)
+def test_store_dialect_equals_show_dialect(name, family, parser, renderer, caps):
+    local = Local(name, "m.gguf", None, 1, family, "Q4_K_M", renderer, parser,
+                  thinking=parser in THINKING_PARSERS)
+    assert dialect_of(local) == dialect_for({"details": {"family": family}, "capabilities": caps})
+
+
+class ShowCounter:
+    def __init__(self):
+        self.shown = 0
+
+    def show(self, model, timeout=5.0):
+        self.shown += 1
+        return {"details": {"family": "qwen2"}, "capabilities": ["completion"]}
+
+
+def test_model_dialect_reads_the_store_first():
+    client = ShowCounter()
+    local = Local("qwen3.5:4b", "m.gguf", None, 1, "qwen35", "Q4_K_M", "qwen3.5", "qwen3.5", thinking=True)
+    assert model_dialect(client, "qwen3.5:4b", resolve=lambda name: local) == Dialect(True, True)
+    assert client.shown == 0  # no HTTP when the store has the model
+    assert model_dialect(client, "qwen2.5:7b", resolve=lambda name: None) == Dialect(True, False)
+    assert client.shown == 1  # not in the store: Ollama is asked
 
 
 def test_chatml_static_part_ends_where_the_request_starts():

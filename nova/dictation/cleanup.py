@@ -36,7 +36,7 @@ from rapidfuzz import fuzz
 
 from ..brain.llm import DEFAULT_URL, LLMCancelled, LLMError, Loader, Ollama, Reply, load_options
 from ..brain.prompt import dumps
-from ..brain.tier1 import Dialect, chatml, chatml_turn, dialect_for
+from ..brain.tier1 import Dialect, chatml, chatml_turn, model_dialect
 from ..config import Llm
 
 _log = logging.getLogger(__name__)
@@ -325,7 +325,7 @@ class Cleaner:
     def _dialect(self, client: Any, model: str) -> Dialect:
         dialect = self._dialects.get(model)
         if dialect is None:
-            dialect = dialect_for(client.show(model))
+            dialect = model_dialect(client, model)
             self._dialects[model] = dialect
         return dialect
 

@@ -4,11 +4,13 @@ No real llama-server here: a fake process, a fake clock, and one small HTTP serv
 llama-server."""
 
 import json
+import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from store_fixture import QWEN35, put_model
 
 from nova.brain.llama_server import (
     RETRY_S,
@@ -19,11 +21,14 @@ from nova.brain.llama_server import (
     completion_body,
     connect,
     keep_alive_s,
+    load_flags,
     reply_of_completion,
     server_args,
     server_env,
+    server_flags,
 )
-from nova.brain.llm import SAMPLING, LLMCancelled, LLMError, Loaded, Ollama, Reply
+from nova.brain import llama_server
+from nova.brain.llm import SAMPLING, LLMCancelled, LLMError, Loaded, Ollama, Reply, ollama_answers
 
 EXE = Path("C:/o/llama-server.exe")
 GGUF = "C:/blobs/sha256-aaa"
@@ -39,11 +44,73 @@ def test_keep_alive_in_seconds(text, seconds):
 
 
 def test_cpu_choice_starts_the_server_without_gpu_layers_or_the_cuda_backend():
-    joined = " ".join(server_args(EXE, GGUF, port=5001, layers=0))
+    joined = " ".join(server_args(EXE, GGUF, port=5001, layers=0, flags=("-lm", "dio", "-fit", "off")))
     assert "-ngl 0" in joined and "--port 5001" in joined and "--host 127.0.0.1" in joined
+    assert joined.endswith("-lm dio -fit off")  # the build's own load flags go last
     env = server_env(Path("C:/o"), {"PATH": "C:/Windows"}, gpu=False)
     assert "GGML_BACKEND_PATH" not in env and "cuda" not in env["PATH"]
     assert env["PATH"].split(";")[0].replace("\\", "/") == "C:/o"
+
+
+# Trimmed from `llama-server --help` of the build Ollama 0.40.19 ships (1.0.0-dev, 52f6e0247) ...
+HELP_LOAD_MODE = """\
+-lm,   --load-mode MODE                 model loading mode (default: auto)
+                                        - auto: mmap, unless a device does not support it
+                                        - none: no special loading mode
+                                        - mmap: memory-map model (if mmap disabled, slower load but may reduce
+                                        pageouts if not using mlock)
+                                        - dio: use DirectIO if available
+-fit,  --fit [on|off]                   whether to adjust unset arguments to fit in device memory ('on' or
+-fitt, --fit-target MiB0,MiB1,MiB2,...
+"""
+# ... and an older build that takes --no-mmap (Ollama 0.30.10's did; this text is made up).
+HELP_NO_MMAP = """\
+--mmap, --no-mmap                       whether to memory-map model
+-fit,  --fit [on|off]                   whether to adjust unset arguments to fit in device memory
+"""
+
+
+@pytest.mark.parametrize(("help_text", "flags"), [
+    (HELP_LOAD_MODE, ("-lm", "dio", "-fit", "off")),  # DirectIO: ready 2.4-3.0 s vs 2.9-3.1 s plain, 5.3 s mmap
+    (HELP_LOAD_MODE.replace("- dio: use DirectIO if available\n", ""), ("-lm", "none", "-fit", "off")),
+    (HELP_NO_MMAP, ("--no-mmap", "-fit", "off")),
+    ("-fitt, --fit-target MiB\n-fitc, --fit-ctx N\n", ()),  # --fit-* alone isn't --fit
+    ("", ()),  # an unknown build starts with its own defaults rather than not at all
+])
+def test_load_flags_follow_what_the_build_offers(help_text, flags):
+    assert load_flags(help_text) == flags
+
+
+def test_server_flags_ask_each_build_once(tmp_path, monkeypatch):
+    calls = []
+
+    def run(args, **_kwargs):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, HELP_LOAD_MODE, "")
+
+    monkeypatch.setattr(llama_server.subprocess, "run", run)
+    llama_server._flags_of.cache_clear()
+    exe = tmp_path / "llama-server.exe"
+    exe.write_bytes(b"build one")
+    assert server_flags(exe) == server_flags(exe) == ("-lm", "dio", "-fit", "off")
+    assert calls == [[str(exe), "--help"]]
+    exe.write_bytes(b"build two, after an Ollama update")
+    server_flags(exe)
+    assert len(calls) == 2
+    assert server_flags(tmp_path / "missing.exe") == ()
+    llama_server._flags_of.cache_clear()
+
+
+def test_server_flags_are_empty_when_help_fails(tmp_path, monkeypatch):
+    def run(args, **_kwargs):
+        raise subprocess.TimeoutExpired(args, 5)
+
+    monkeypatch.setattr(llama_server.subprocess, "run", run)
+    llama_server._flags_of.cache_clear()
+    exe = tmp_path / "llama-server.exe"
+    exe.write_bytes(b"hangs")
+    assert server_flags(exe) == ()
+    llama_server._flags_of.cache_clear()
 
 
 def test_completion_body_is_greedy_cached_and_schema_bound():
@@ -140,6 +207,18 @@ def test_cpu_model_reports_no_vram():
     rig = Rig()
     rig.ensure("qwen:2b", layers=0)
     assert rig.server.rows()[0].vram == 0 and "-ngl 0" in " ".join(rig.spawned[0])
+
+
+def test_the_child_starts_with_the_load_flags_its_build_offers(tmp_path, monkeypatch):
+    monkeypatch.setattr(llama_server.subprocess, "run",
+                        lambda args, **_kw: subprocess.CompletedProcess(args, 0, HELP_LOAD_MODE, ""))
+    llama_server._flags_of.cache_clear()
+    exe = tmp_path / "llama-server.exe"
+    exe.write_bytes(b"0.40.19")
+    rig = Rig(exe=exe)
+    rig.ensure()
+    assert " ".join(rig.spawned[0]).endswith("-lm dio -fit off") and "--no-mmap" not in rig.spawned[0]
+    llama_server._flags_of.cache_clear()
 
 
 def test_another_model_replaces_the_one_running():
@@ -473,11 +552,37 @@ def test_connect_picks_the_client_for_the_setting(monkeypatch):
     assert not connect("http://127.0.0.1:1").server.usable
 
 
-def test_nova_say_keeps_ollama_unless_llama_server_is_forced():
+def test_nova_say_uses_ollama_only_when_it_answers():
     from nova.say import one_shot_runtime
 
-    assert one_shot_runtime("auto") == "ollama"  # a child server can't stay warm between one-command runs
-    assert one_shot_runtime("llama-server") == "llama-server" and one_shot_runtime("ollama") == "ollama"
+    assert one_shot_runtime("auto", lambda: True) == "ollama"  # it keeps the model warm between one-command runs
+    assert one_shot_runtime("auto", lambda: False) == "llama-server"  # the app is quit: the GGUF from disk
+    asked = []
+    assert one_shot_runtime("llama-server", lambda: asked.append(1)) == "llama-server"
+    assert one_shot_runtime("ollama", lambda: asked.append(1)) == "ollama"
+    assert not asked  # a forced runtime never probes
+
+
+def test_ollama_answers_in_a_quarter_second_either_way():
+    import socket
+    import time
+
+    listener = socket.create_server(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+    assert ollama_answers(f"http://127.0.0.1:{port}")
+    listener.close()
+    began = time.perf_counter()
+    assert not ollama_answers(f"http://127.0.0.1:{port}")
+    assert time.perf_counter() - began < 1.0  # Windows takes ~2 s to refuse a dead loopback port; Nova gives up first
+
+
+def test_a_dead_ollama_costs_a_request_a_quarter_second_not_two():
+    import time
+
+    began = time.perf_counter()
+    with pytest.raises(LLMError):
+        Ollama("http://127.0.0.1:9").loaded()
+    assert time.perf_counter() - began < 1.0
 
 
 # --- the child's model is never counted from Ollama's list (Stage 07a review) ------------------------------------------
@@ -493,30 +598,45 @@ def test_a_cold_child_is_not_resident_because_ollama_holds_the_model(both):
     assert not Loader(client.sibling()).resident("qwen:4b")  # so the request warms up instead of timing out
 
 
-def test_a_cold_start_asks_ollama_to_drop_its_copy_once(both):
+def test_a_cold_start_asks_ollama_to_drop_its_copy_once_in_the_background(both):
     _Both.ps = ["qwen:4b"]
     server = FakeServer(both)
-    order = []
-    ensure = server.ensure
-
-    def noting(*args, **kwargs):
-        order.append(("ensure", len(_unloads("qwen:4b"))))
-        return ensure(*args, **kwargs)
-
-    server.ensure = noting
-    client = LlamaClient(f"http://127.0.0.1:{both}", server)
+    jobs = []
+    client = LlamaClient(f"http://127.0.0.1:{both}", server, background=jobs.append)
     client.generate("qwen:4b", "P", options={"num_ctx": 4096, "num_gpu": 99})
-    assert len(_unloads("qwen:4b")) == 1 and order == [("ensure", 1)]  # first Ollama's copy goes, then the child starts
+    assert server.ensured and _unloads("qwen:4b") == [] and len(jobs) == 1  # the child never waits for Ollama
+    jobs.pop()()
+    assert len(_unloads("qwen:4b")) == 1  # Ollama's copy goes while the child reads the file
     client.generate("qwen:4b", "AGAIN", options={"num_ctx": 4096, "num_gpu": 99})
-    assert len(_unloads("qwen:4b")) == 1  # warm: never again
+    assert jobs == []  # warm: never again
     assert json.loads(client.generate("qwen:4b", "P").text) == {"via": "llama-server"}
 
 
 def test_a_failing_unload_never_stops_the_child_from_starting(both):
     server = FakeServer(both)
-    client = LlamaClient("http://127.0.0.1:9", server, files={"qwen:4b": (GGUF, 3 * 1024**3)})  # Ollama isn't there
+    client = LlamaClient("http://127.0.0.1:9", server, files={"qwen:4b": (GGUF, 3 * 1024**3)},  # Ollama isn't there
+                         background=lambda job: job())
     client.generate("qwen:4b", "P")
     assert server.ensured and server.serving is not None
+
+
+def test_the_gguf_comes_from_the_store_without_asking_ollama(both, tmp_path, monkeypatch):
+    put_model(tmp_path, "qwen:4b", config=QWEN35, layers=[("projector", b"vision"), ("model", b"weights")])
+    monkeypatch.setenv("OLLAMA_MODELS", str(tmp_path))
+    server = FakeServer(both)
+    client = LlamaClient(f"http://127.0.0.1:{both}", server, background=lambda job: None)
+    client.generate("qwen:4b", "P")
+    assert Path(server.ensured[0][1]).read_bytes() == b"weights"  # the model layer, never the projector
+    assert "/api/show" not in _paths()
+
+
+def test_with_ollama_quit_the_child_still_answers(both, tmp_path, monkeypatch):
+    put_model(tmp_path, "qwen:4b", config=QWEN35, layers=[("model", b"weights")])
+    monkeypatch.setenv("OLLAMA_MODELS", str(tmp_path))
+    jobs = []
+    client = LlamaClient("http://127.0.0.1:9", FakeServer(both), background=jobs.append)  # nothing on Ollama's port
+    assert json.loads(client.generate("qwen:4b", "P").text) == {"via": "llama-server"}
+    assert client.loaded() and len(jobs) == 1  # the only Ollama call left is the background drop
 
 
 def test_chat_template_models_are_reported_from_ollamas_list(both):

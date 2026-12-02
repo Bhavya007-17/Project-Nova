@@ -121,7 +121,7 @@ def run() -> int:
     try:
         from .tray import run_tray
 
-        return run_tray(bus, store, tuple(notices))
+        return run_tray(bus, store, tuple(notices), brain=lambda: brain.status.said)
     except Exception:
         _log.exception("Nova crashed")
         raise

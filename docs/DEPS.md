@@ -79,5 +79,5 @@ One line each: what, version, why. Ask before adding anything over ~50 MB or a n
 
 ## Outside Python (already on this laptop)
 - **uv** ≥ 0.12 recommended — 0.11 makes venvs whose `pythonw.exe` is a console exe (uv #19226); `nova doctor` checks this. The first `uv` on PATH here is a pip install (Python 3.11 Scripts); a second 0.11.19 sits in `~/.local/bin`.
-- **Ollama** 0.30 — model store and fallback LLM runtime (Stage 05). Only local tags are allowed; `*-cloud` tags never.
-- **llama-server** (llama.cpp's server, the copy Ollama 0.30 ships in `lib/ollama`; no download, no new package) — Tier 1's runtime since Stage 07a: 437 vs 716 ms warm p50 against Ollama's API on the same model (`nova bench-llm --runtime`). `llm.runtime: auto | ollama | llama-server`.
+- **Ollama** 0.30.10–0.40.19 — model store and fallback LLM runtime (Stage 05). Since fix F1 Nova reads the store from disk and needs neither the app nor `ollama serve` running. Only local tags are allowed; `*-cloud` tags never.
+- **llama-server** (llama.cpp's server, the copy Ollama ships in `lib/ollama`; no download, no new package) — Tier 1's runtime since Stage 07a: 437 vs 716 ms warm p50 against Ollama's API on the same model (`nova bench-llm --runtime`). Ollama 0.40.19 ships build 1.0.0-dev (52f6e0247): warm p50 469–498 ms, p95 679–707, cold 3.9–4.2 s on the RTX (2026-12-01). Load flags come from its own `--help` (they changed between builds). `llm.runtime: auto | ollama | llama-server`.

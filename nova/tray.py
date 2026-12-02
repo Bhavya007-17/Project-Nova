@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import threading
+from collections.abc import Callable
 from ctypes import wintypes
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from . import paths
 from .bus import Bus
 from .config import ConfigError, ConfigStore
-from .events import AlwaysListeningChanged, ConfigChanged, ConfigInvalid, PowerChanged
+from .events import AlwaysListeningChanged, BrainStatus, ConfigChanged, ConfigInvalid, PowerChanged
 
 _log = logging.getLogger(__name__)
 
@@ -63,6 +64,12 @@ def _open_in_background(path: Path) -> None:
     threading.Thread(target=work, name="nova-open", daemon=True).start()
 
 
+def tooltip(on: bool, brain: BrainStatus | None) -> str:
+    """The tray icon's tooltip: on/off, then the brain's line (fix F1) once there is one."""
+    head = f"Nova - {'on' if on else 'off'}"
+    return f"{head}\n{brain.line}" if brain is not None else head
+
+
 class _Bridge(QObject):
     """Bus handlers and console handlers run on other threads; these signals hop onto the GUI thread."""
 
@@ -95,10 +102,13 @@ _console_handler = None  # stays registered with Windows for the life of the pro
 
 
 class Tray(QObject):
-    def __init__(self, app: QApplication, bus: Bus, store: ConfigStore) -> None:
+    def __init__(self, app: QApplication, bus: Bus, store: ConfigStore,
+                 brain: Callable[[], BrainStatus | None] = lambda: None) -> None:
+        """``brain``: the brain's status as last published (it may have been before the tray subscribed)."""
         super().__init__()
         self._bus = bus
         self._store = store
+        self._brain: BrainStatus | None = None
         self._icons = {True: make_icon(True), False: make_icon(False)}
         self._config_broken = False
 
@@ -119,7 +129,7 @@ class Tray(QObject):
         self._add("Quit Nova", app.quit)
 
         self._icon = QSystemTrayIcon(self._icons[True])
-        self._icon.setToolTip("Nova - on")
+        self._icon.setToolTip(tooltip(True, None))
         self._icon.setContextMenu(self._menu)
 
         self._bridge = _Bridge()
@@ -130,7 +140,11 @@ class Tray(QObject):
         self._unsubscribe = [
             bus.subscribe(ConfigChanged, self._bridge.event.emit),
             bus.subscribe(ConfigInvalid, self._bridge.event.emit),
+            bus.subscribe(BrainStatus, self._bridge.event.emit),
         ]
+        known = brain()
+        if known is not None:
+            self._on_event(known)
         self._icon.show()
         if store.error:  # a broken file at startup was reported before we subscribed
             self._on_event(ConfigInvalid(str(store.path), store.error, using_defaults=not store.loaded_once))
@@ -142,7 +156,7 @@ class Tray(QObject):
 
     def _set_power(self, on: bool) -> None:
         self._icon.setIcon(self._icons[on])
-        self._icon.setToolTip(f"Nova - {'on' if on else 'off'}")
+        self._icon.setToolTip(tooltip(on, self._brain))
         self._power.setText(f"Nova is {'on' if on else 'off'}")
         _log.info("power %s", "on" if on else "off")
         self._bus.publish(PowerChanged(on))
@@ -172,7 +186,10 @@ class Tray(QObject):
         _open_in_background(paths.LOGS)
 
     def _on_event(self, event: object) -> None:
-        if isinstance(event, ConfigInvalid):
+        if isinstance(event, BrainStatus):
+            self._brain = event
+            self._icon.setToolTip(tooltip(self._power.isChecked(), event))
+        elif isinstance(event, ConfigInvalid):
             self._config_broken = True
             using = "the default settings until it's fixed" if event.using_defaults else "the last good settings"
             self._icon.showMessage(
@@ -220,7 +237,8 @@ def _start_overlay(bus: Bus):
         return None
 
 
-def run_tray(bus: Bus, store: ConfigStore, notices: tuple[tuple[str, str], ...] = ()) -> int:
+def run_tray(bus: Bus, store: ConfigStore, notices: tuple[tuple[str, str], ...] = (),
+             brain: Callable[[], BrainStatus | None] = lambda: None) -> int:
     app = QApplication.instance() or QApplication(["nova"])
     app.setApplicationName("Nova")
     app.setQuitOnLastWindowClosed(False)
@@ -228,7 +246,7 @@ def run_tray(bus: Bus, store: ConfigStore, notices: tuple[tuple[str, str], ...] 
         _log.error("no system tray available")
         return 1
     global _console_handler
-    tray = Tray(app, bus, store)
+    tray = Tray(app, bus, store, brain)
     island = _start_island(bus, tray, store.settings.triggers.always_listening)
     overlay = _start_overlay(bus)
     for title, text in notices:

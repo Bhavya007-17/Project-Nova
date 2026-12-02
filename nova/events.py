@@ -213,6 +213,30 @@ class BrainProgress:
     why: str = ""
 
 
+BRAIN_OFFLINE = "Brain offline: simple commands still work"
+BRAIN_SHORT = "Brain offline"  # the island after it has said BRAIN_OFFLINE once since the last change
+
+
+@dataclass(frozen=True)
+class BrainStatus:
+    """What the local model can do now (fix F1): ready | warming | offline. Published only when it changes.
+
+    why = what answers ("llama-server from disk", "Ollama") or, offline, why it can't. A Tier 1 request while
+    offline ends at once with BRAIN_OFFLINE; the island says it in full once per change, BRAIN_SHORT after.
+    """
+
+    state: str
+    why: str = ""
+
+    @property
+    def line(self) -> str:
+        """The tray tooltip's and `nova doctor`'s line."""
+        if self.state == "offline":
+            return f"{BRAIN_OFFLINE} ({self.why})" if self.why else BRAIN_OFFLINE
+        head = "Brain warming up" if self.state == "warming" else "Brain ready"
+        return f"{head} ({self.why})" if self.why else head
+
+
 # --- the island (Stage 03): what the brain shows, and what he does in it. ---
 
 

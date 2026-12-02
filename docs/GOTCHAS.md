@@ -97,7 +97,7 @@ memories aren't shared, this file is.
   10–16 ms. llama-server's `prompt_tokens` counts only what isn't cached: 42–82 per Tier 1 clause in the replay,
   the static prefix not included.
 
-## Local LLM (Ollama 0.30)
+## Local LLM (Ollama 0.30–0.40)
 - **Never pick a `*-cloud` tag** — Ollama lists cloud models next to local ones. `is_cloud()` filters them.
 - **`/api/chat` with `think: false` ignores `format` for qwen3.5.** Nova renders ChatML itself (+ empty
   `<think></think>`) and calls `/api/generate` with `raw: true` + `format` → schema enforced from token 1
@@ -134,6 +134,27 @@ memories aren't shared, this file is.
 - **qwen3.5 resumed from a cached prefix isn't bit-identical to a full re-read:** a near-tie flips (one eval
   negative: p(act) 0.38 / p(ignore) 0.29 cached, 0.32 / 0.36 re-read). Don't chase single-case eval diffs
   between runtimes; compare totals.
+- **Windows takes ~2 s to refuse a connect to a dead loopback port** (2,055 ms at a 3 s timeout, 261 ms at 0.25 s;
+  2026-12-01). With the Ollama app quit, every Tier 1 request paid it once per Ollama call. Nothing on a request's
+  path may call Ollama: the model files and their dialect come from Ollama's store on disk (`nova/brain/store.py`,
+  0.2–1.2 ms vs 260–700 ms for `/api/show`); the old Ollama copy is dropped in the background.
+- **llama-server cold start: don't memory-map, don't fit.** On Ollama 0.30.10 `--no-mmap -fit off` took
+  qwen3.5:4b from 7.8–9.6 s to 3.6–3.9 s ready on AC, and 11.3–12.8 s to 4.6 s on battery. The mapped file paged
+  onto the GPU slowly; Nova already sizes the layers itself, so the fit pass only cost time (2026-12-01).
+- **Ollama 0.40.19's llama-server (1.0.0-dev, 52f6e0247) refuses `--no-mmap`** ("error: invalid argument") and
+  exits before it opens its port: the flag became `-lm/--load-mode auto|none|mmap|mlock|mmap+mlock|dio`. Ready on
+  AC: mmap 5.3–5.5 s, `none` 2.9–3.1 s, `dio` 2.4–3.0 s (first answer 4.0–4.4 s). Nova reads `--help` once per
+  build (~80 ms, `server_flags`) and passes only the flags listed there. The first start after the update took
+  36 s ready and 98 s to a first answer, once (new DLLs; likely the CUDA kernel cache or Defender).
+- **The brain status is one disk check (~1 ms):** llama-server.exe, `lib/ollama/cuda_v13`, the store files, NVML.
+  Ollama is asked (0.25 s connect) only when the disk isn't enough. Offline → Tier 1 answers in ~1 ms with "Brain
+  offline", Tier 0 still runs (`nova/brain/status.py`).
+- **`llm.keep_alive: plugged`** = "24h" on AC, "10m" on battery (`GetSystemPowerStatus`, ~1 µs; `nova/power.py`).
+  The upkeep thread (15 s) also unloads the idle GPU model when free VRAM drops under `headroom_gb` (NVML ~7 µs;
+  the unload ~160 ms). Fusion itself takes only ~0.45 GB of VRAM next to the model.
+- **qwen3.5:2b on the CPU, cold: the child is ready in 2.0 s, then reading the static prefix takes ~22 s** (~17 s
+  on 0.40.19); warm asks 1.0–1.2 s (2026-12-01). After the VRAM watch unloads the GPU model, the next request pays
+  that once.
 
 ## Control anything (07c)
 - **Chromium builds its accessibility tree only when asked.** The first UIA snapshot of a Claude / Chrome / VS Code

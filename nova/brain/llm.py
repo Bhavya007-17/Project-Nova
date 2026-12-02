@@ -24,7 +24,9 @@ from typing import Any
 from urllib.parse import urlsplit
 
 DEFAULT_URL = "http://127.0.0.1:11434"
-CONNECT_S = 3.0
+# A listening loopback port connects in ~1.5 ms; Windows takes ~2 s to refuse one nobody listens on (it retries the
+# SYN). Past this, nobody is there (fix F1: measured 2055 ms at 3.0 s, 261 ms at 0.25 s).
+CONNECT_S = 0.25
 # One set of load options for every caller (SPEC §7.4): Ollama reloads the model (10-27 s) whenever a request's
 # num_ctx / num_gpu differ from the loaded copy's, so the planner and dictation cleanup must send the same ones.
 # 6144: Tier 1's static prefix is ~3,900 tokens with his short names (07c); a 40-row page + a talk session's
@@ -48,6 +50,16 @@ def is_cloud(name: str) -> bool:
     """`gemma4:31b-cloud`, `qwen3.5:cloud`: run on Ollama's servers. Nova never uses them."""
     tag = name.strip().rpartition(":")[2]
     return tag == "cloud" or tag.endswith("-cloud")
+
+
+def ollama_answers(url: str = DEFAULT_URL, timeout: float = CONNECT_S) -> bool:
+    """Something listens at Ollama's address (a TCP connect only: no request, no model load)."""
+    parts = urlsplit(url)
+    try:
+        socket.create_connection((parts.hostname or "127.0.0.1", parts.port or 11434), timeout=timeout).close()
+    except OSError:
+        return False
+    return True
 
 
 def load_options(device_options: Mapping[str, Any]) -> dict[str, Any]:

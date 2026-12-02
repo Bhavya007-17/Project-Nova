@@ -250,7 +250,8 @@ def _fetch_json(url: str, timeout: float) -> Any:
         return json.loads(response.read().decode("utf-8"))
 
 
-def check_ollama(url: str, fetch: Callable[[str, float], Any] = _fetch_json) -> Check:
+def check_ollama(url: str, runtime: str = "ollama", fetch: Callable[[str, float], Any] = _fetch_json) -> Check:
+    """Ollama's own server. Only ``llm.runtime: ollama`` needs it running: llama-server reads the store from disk."""
     base = url.rstrip("/")
     try:
         version = fetch(base + "/api/version", 2.0).get("version", "?")
@@ -258,6 +259,8 @@ def check_ollama(url: str, fetch: Callable[[str, float], Any] = _fetch_json) -> 
     except (OSError, ValueError) as error:
         # Windows takes ~2 s to refuse a loopback connect, so a stopped Ollama often shows up as a timeout.
         reason = getattr(error, "reason", error)
+        if runtime != "ollama":
+            return Check("Ollama", True, f"not running (not needed: llama-server reads the models from disk; {reason})")
         return Check(
             "Ollama", False, f"nothing answering at {base}; probably not running ({reason})",
             "Start Ollama (Start menu > Ollama, or `ollama serve`), then run nova doctor again.",
@@ -277,20 +280,48 @@ def _llama_exe() -> Path | None:
     return find_exe()
 
 
-def check_llm(url: str, gpu_model: str, cpu_model: str, fetch: Callable[[str, float], Any] = _fetch_json) -> Check:
-    """Tier 1's models (settings.yaml llm:) are pulled."""
-    try:
-        pulled = {model.get("name") for model in fetch(url.rstrip("/") + "/api/tags", 2.0).get("models", [])}
-    except (OSError, ValueError):
-        return Check("Local LLM", False, "can't ask Ollama which models are pulled", "Start Ollama first.")
+def check_llm(gpu_model: str, cpu_model: str, resolve: Callable[[str], Any] | None = None) -> Check:
+    """Tier 1's models (settings.yaml llm:) are in Ollama's store (read from disk: Ollama needn't run)."""
+    if resolve is None:
+        from .brain.store import resolve
     wanted = dict.fromkeys((gpu_model, cpu_model))
-    missing = [m for m in wanted if m not in pulled]
+    missing = [m for m in wanted if resolve(m) is None]
     if missing:
         return Check("Local LLM", False, "not pulled: " + ", ".join(missing),
                      "Run: " + " ; ".join(f"ollama pull {m}" for m in missing))
     same = gpu_model == cpu_model
     detail = f"{gpu_model} (GPU and CPU)" if same else f"GPU {gpu_model}, CPU {cpu_model}"
     return Check("Local LLM", True, detail + " — loads on demand, unloads when idle")
+
+
+def llama_version(exe: Path | None, run: Callable[..., Any] = subprocess.run) -> str | None:
+    """``llama-server --version``'s version line ("version: 1 (74ade5274)"), None if there's none (~0.1 s)."""
+    if exe is None:
+        return None
+    try:
+        done = run([str(exe), "--version"], capture_output=True, text=True, timeout=10,
+                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in f"{done.stdout or ''}\n{done.stderr or ''}".splitlines():
+        if line.strip().startswith("version:"):
+            return line.strip()
+    return None
+
+
+def check_brain(status: Any, version: str | None) -> Check:
+    """The brain's status line (fix F1), the one the tray shows: ready / warming / offline and why."""
+    detail = status.line + (f" · llama-server {version}" if version else "")
+    if status.state != "offline":
+        return Check("Brain", True, detail)
+    return Check("Brain", False, detail,
+                 "Reinstall or update Ollama (its llama-server.exe and cuda_v13 folder), or pull the model it names.")
+
+
+def _brain_now(settings: Any) -> Any:
+    from .brain.status import for_settings
+
+    return for_settings(lambda: settings).check()
 
 
 def check_runtime(runtime: str, exe: Path | None) -> Check:
@@ -536,9 +567,10 @@ def main() -> int:
             ("Settings", lambda: settings_check),
             ("Microphone", check_mic),
             ("GPU", check_gpu),
-            ("Ollama", lambda: check_ollama(settings.ollama.url)),
-            ("Local LLM", lambda: check_llm(settings.ollama.url, settings.llm.gpu_model, settings.llm.cpu_model)),
+            ("Ollama", lambda: check_ollama(settings.ollama.url, settings.llm.runtime)),
+            ("Local LLM", lambda: check_llm(settings.llm.gpu_model, settings.llm.cpu_model)),
             ("LLM runtime", lambda: check_runtime(settings.llm.runtime, _llama_exe())),
+            ("Brain", lambda: check_brain(_brain_now(settings), llama_version(_llama_exe()))),
             ("Chrome", check_chrome),
             ("Chrome extension", check_extension),
             ("Desktop apps", check_apps),
