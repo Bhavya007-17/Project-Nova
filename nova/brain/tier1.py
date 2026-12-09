@@ -242,10 +242,11 @@ class Tier1:
     def think(self, text: str, seen: Seen, catalog: Catalog | None = None, *, asked: str | None = None,
               answer: str | None = None, choice: Choice | None = None,
               page: Sequence[str] | None = None, before: Sequence[str] = (),
-              ui: Sequence[str] | None = None) -> Thought:
+              ui: Sequence[str] | None = None, statement: bool = False) -> Thought:
         """``page``: the ranked page elements, one line each (``nova.chrome.pagemap.llm_rows``), when he points at
         the page. ``before``: a talk session's last steps, oldest first (``Router.before``). ``ui``: the native
-        window's rows (``nova.actions.rows``) for click by meaning — same static prefix, so the cache still hits."""
+        window's rows (``nova.actions.rows``) for click by meaning — same static prefix, so the cache still hits.
+        ``statement``: a talk clause he said as a statement, not worded as a request (fix F3)."""
         catalog = catalog or self._catalog()
 
         def build(choice: Choice) -> dict[str, Any]:
@@ -258,7 +259,8 @@ class Tier1:
             if before and choice.device == "cpu":
                 before = tuple(before)[-CPU_BEFORE:]  # the newest ones: "it" points at the last step
             return prompt.request(text, front=seen.front, open_apps=seen.open_apps, tab=seen.tab, apps=listed,
-                                  asked=asked, answer=answer, page=page, before=before or None, ui=ui)
+                                  asked=asked, answer=answer, page=page, before=before or None, ui=ui,
+                                  statement=statement)
 
         return self._ask(build, prompt.SCHEMA, catalog, choice)
 

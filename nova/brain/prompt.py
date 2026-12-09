@@ -160,6 +160,7 @@ rules:
 - "ui": the controls of the window in front, one per line: number, role, "name", on/off, (where it sits). He may call one by what it does, not its name: give its number as element. Not sure which: lower confidence.
 - Homework, assignments, quizzes and what's due are on Canvas (canvas_due, canvas_open_item), even when "page" is shown.
 - "before": what you just did for him, oldest first ("said: result"). It's done: never repeat, redo or continue it unless "said" asks for that now. It only tells what "there", "it", "that", "this new note" point at. Nothing they could point at: clarify. "said" asks for nothing new: ignore.
+- "statement": he said it in passing, not as a request. Act only if it plainly asks you to do something now; anything else, ignore.
 """
 
 # (request, plan) pairs: worked examples that show the patterns. Different from docs/eval/intents.yaml on purpose.
@@ -322,10 +323,13 @@ def relevant_apps(text: str, catalog: Catalog, running: Iterable[str] = (), limi
 def request(text: str, *, front: str | None, open_apps: Sequence[str], tab: str | None,
             apps: Sequence[str], asked: str | None = None, answer: str | None = None,
             page: Sequence[str] | None = None, before: Sequence[str] | None = None,
-            ui: Sequence[str] | None = None) -> dict[str, Any]:
+            ui: Sequence[str] | None = None, statement: bool = False) -> dict[str, Any]:
     """``before``: a talk session's last steps ("said: result", oldest first); only given inside a session. ``ui``:
-    the native window's rows (``nova.actions.rows``), when click-by-name found nothing or a tie."""
+    the native window's rows (``nova.actions.rows``), when click-by-name found nothing or a tie. ``statement``: a
+    talk-session clause he didn't word as a request (fix F3)."""
     data: dict[str, Any] = {"said": text.strip()}
+    if statement:
+        data["statement"] = True
     if front:
         data["front"] = front
     if open_apps:

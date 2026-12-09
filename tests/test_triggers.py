@@ -327,6 +327,19 @@ def test_enter_confirms_through_the_hook_while_the_island_asks(rig):
     assert (action.what, action.via) == ("yes", "key")
 
 
+def test_enter_picks_a_question_with_one_choice(rig):
+    r = rig()
+    assert r.say("open spotify").accepted
+    r.bus.publish(BrainProgress("clarify", choices=("Notepad",)))
+    r.next(StateChanged, where=lambda e: e.new == "clarify")
+    deadline = time.monotonic() + 1.0
+    while r.keys.asking != "clarify" and time.monotonic() < deadline:
+        time.sleep(0.01)
+    r.triggers.key_event(TriggerEvent("answer", True, time.perf_counter(), "enter"))
+    action = r.next(IslandAction)
+    assert (action.what, action.via) == ("yes", "key")
+
+
 def speak(r, n, text, talk_s):
     r.bus.publish(SpeechStarted(n, time.perf_counter()))
     time.sleep(talk_s)

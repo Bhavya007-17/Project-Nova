@@ -19,6 +19,7 @@ from __future__ import annotations
 import enum
 from dataclasses import dataclass, replace
 
+from .brain.answers import pick, yes_no
 from .clauses import split as split_clauses
 from .dictation.rules import split_stop
 from .gate import Addressing, Decision, Env, decide, is_stop, steers, strip_wake
@@ -52,6 +53,7 @@ HEARD_WAIT_S = 10.0  # speech ended but no final (or no answer from the brain)
 WARM_WAIT_S = 200.0
 CONFIRM_S = 15.0  # SPEC §6: 15 s without an answer = cancel
 CLARIFY_S = 20.0
+TALK_CLARIFY_S = 8.0  # a Clarify inside a talk: he talks on, so an unanswered question goes sooner (fix F3)
 CLAIM_S = 1.0  # speech that started at most this long before a key press belongs to the key session
 DICTATION_SILENCE_S = 10.0  # SPEC §11: dictation ends after this long without speech
 ANSWER_MIN_S = 0.4  # a spoken answer is at least this long (speech-to-text invents "yeah" on tiny clips)
@@ -147,6 +149,7 @@ class Progress:
     state: State
     at: float
     why: str = ""
+    choices: tuple[str, ...] = ()  # Clarify: what picks an answer (none: an open question)
 
 
 @dataclass(frozen=True)
@@ -322,7 +325,9 @@ class Spoken:
     ended: float | None = None  # None: still talking
     follow_up: bool = False  # he began inside the follow-up window (or while Nova worked on his command)
     talk: bool = False  # he began it while a talk session was open: its final is split into clauses
+    dropped: bool = False  # begun in a talk that closed before a new one opened: its final is let go (fix F3)
     heard: bool = False  # its final arrived (or was given up on)
+    keyed: str | None = None  # he held this key for it inside a talk: one clause with the key's authority (fix F3)
 
 
 @dataclass(frozen=True)
@@ -365,6 +370,7 @@ class Machine:
     talk: Talk | None = None  # an open talk session
     idle_s: float = TALK_IDLE_S  # a talk closes after this long without a command (the controller sets it)
     talk_command: bool = False  # the running command came from a talk or opened one: no follow-up window after it
+    choices: tuple[str, ...] = ()  # the Clarify on screen: its choices (fix F3: in a talk, other words move on)
 
 
 @dataclass(frozen=True)
@@ -468,6 +474,16 @@ def not_an_answer(m: Machine, utterance: int) -> tuple[str, str] | None:
     if said.ended is None or said.ended - said.started < ANSWER_MIN_S:
         return "answer-short", f"shorter than {round(ANSWER_MIN_S * 1000)} ms"
     return None
+
+
+def _moves_on(m: Machine, text: str) -> bool:
+    """Inside a talk, do these words leave the Clarify on screen behind? Not when they pick a choice, say yes or no,
+    or hold no clause worth running ("hmm"); an open question (no choices) takes whatever he says (fix F3)."""
+    if m.talk is None or m.state is not State.CLARIFY or not m.choices:
+        return False
+    if pick(text, m.choices) is not None or yes_no(text) is not None:
+        return False
+    return any(clause.kind == "command" for clause in split_clauses(text))
 
 
 def addressing(m: Machine, utterance: int, now: float) -> Addressing:
@@ -577,18 +593,26 @@ def _talk_busy(m: Machine) -> bool:
             or bool(m.queue))
 
 
-def _open_talk(m: Machine, at: float, via: str, *, running: bool, marks_from: float) -> tuple[Machine, TalkEvent]:
-    """Open a talk. Every utterance he began from ``marks_from`` on is one of its clauses; no follow-up window."""
+def _open_talk(m: Machine, at: float, via: str, *, running: bool,
+               marks_from: float) -> tuple[Machine, tuple[Effect, ...]]:
+    """Open a talk. Every utterance he began from ``marks_from`` on is one of its clauses; no follow-up window.
+
+    What a tap-closed talk left behind goes, without a word (fix F3): its waiting clauses and the finals of what he
+    began in it. They point at that talk's steps, and the new talk starts with nothing to point at."""
     talk = Talk(via, at, m.idle_s, since=None if running else at)
-    spoken = tuple(replace(s, talk=True) if s.started >= marks_from else s for s in m.spoken)
-    return (replace(m, talk=talk, spoken=spoken, follow_up_until=0.0),
-            TalkEvent("opened", via, talk.closes_at()))
+    left = tuple(w for w in m.queue if w.talk and w.since < marks_from)
+    spoken = tuple(replace(s, talk=True) if s.started >= marks_from
+                   else replace(s, dropped=True) if s.talk and not s.heard else s for s in m.spoken)
+    queue = tuple(w for w in m.queue if not (w.talk and w.since < marks_from))
+    dropped = tuple(Dropped(w.decision, w.utterance, "a new session opened") for w in left)
+    return (replace(m, talk=talk, spoken=spoken, queue=queue, follow_up_until=0.0),
+            (TalkEvent("opened", via, talk.closes_at()), *dropped))
 
 
 def _opening(result: Step, at: float, via: str, *, marks_from: float) -> Step:
     """``result`` plus an open talk, announced before anything else so the pill is up before the state moves."""
     m, opened = _open_talk(result.machine, at, via, running=_talk_busy(result.machine), marks_from=marks_from)
-    return Step(m, (opened, *result.effects))
+    return Step(m, (*opened, *result.effects))
 
 
 def _close_talk(m: Machine, at: float, why: str, *, forget_pending: bool) -> Step:
@@ -634,7 +658,9 @@ def _clocked(before: Machine, result: Step, event) -> Step:
         return result
     if talk.since is not None:
         return result
-    if isinstance(event, Progress) and event.state is State.IDLE and before.state is State.THINKING:
+    nothing_ran = (isinstance(event, Progress) and event.state is State.IDLE and before.state is State.THINKING
+                   or before.state is State.CLARIFY and isinstance(event, (Tick, Heard)))  # a question left (F3)
+    if nothing_ran:
         moved, why = replace(talk, since=at, warned=False), "ignored"
     else:
         moved, why = replace(talk, left=m.idle_s, since=at, warned=False), "done"
@@ -646,7 +672,7 @@ def _end_talk(m: Machine, e: EndTalk) -> Step:
 
 
 def _talk_press(m: Machine, e: Press) -> Step:
-    """Inside a talk a press only notes the key: a tap closes the talk, a hold interrupts - known at release."""
+    """Inside a talk a press only notes the key: a tap closes the talk, a hold is one clause - known at release."""
     return Step(replace(m, talk=replace(m.talk, press=e.source, press_at=e.at)), (Preload("key"),))
 
 
@@ -657,20 +683,15 @@ def _talk_release(m: Machine, e: Release) -> Step:
         finish = (EndUtterance(),) if m.speaking is not None else ()
         closed = _close_talk(m, e.at, "tap", forget_pending=False)
         return Step(closed.machine, (*finish, *closed.effects))
-    # A hold: push-to-talk inside the talk. It interrupts now, and what he held the key for is one keyed command.
+    # A hold: push-to-talk for one clause (fix F3). What he held the key for is one clause with the key's authority,
+    # in order behind what runs and waits; nothing is cancelled and the talk stays open (tap, Esc, "stop" do those).
     claimed = [s for s in m.spoken if s.started >= talk.press_at - CLAIM_S and not s.heard]
     if not claimed:
         return Step(m)
     said = min(claimed, key=lambda s: s.utterance)
-    effects: list[Effect] = []
-    if m.state in _RUNNING:
-        effects.append(Cancelled("superseded"))
-    effects.extend(_drop(m.queue, "replaced by a new command"))
-    session = Session(e.source, said.utterance)
-    if said.ended is None:
-        why = "Copilot key" if e.source == "copilot" else "chord"
-        return _go(m, State.LISTENING, why, *effects, EndUtterance(), session=session, deadline=None, queue=())
-    return _go(m, State.THINKING, "heard you", *effects, session=session, deadline=e.at + HEARD_WAIT_S, queue=())
+    keyed = replace(said, talk=True, keyed=e.source)
+    m = replace(m, spoken=tuple(keyed if s.utterance == said.utterance else s for s in m.spoken))
+    return Step(m, (EndUtterance(),) if said.ended is None else ())
 
 
 def _talk_tick(result: Step, at: float) -> Step:
@@ -710,6 +731,27 @@ def _talk_final(m: Machine, e: Heard) -> bool:
     return m.talk is not None or not named  # the name after a tap-close opens a new talk
 
 
+def _talk_decisions(m: Machine, e: Heard, heard: str, rest: str | None, said: Spoken | None) -> list[Decision]:
+    """A talk final's clauses, in order, as the gate decides them (small talk: not accepted)."""
+    if said is not None and said.keyed is not None:  # he held the key for it: one clause, the key's authority
+        text = rest if rest is not None else heard
+        why = "Copilot key" if said.keyed == "copilot" else "chord"
+        return [Decision(True, "key", text, heard, why, talk=True)] if text else []
+    addressed = addressing(m, e.utterance, e.at)
+    decisions = []
+    for i, clause in enumerate(split_clauses(rest if rest is not None else heard)):
+        if clause.kind != "command":
+            decisions.append(Decision(False, "small-talk", clause.said, heard, "small talk", talk=True,
+                                      request=clause.request, clause=i))
+        elif rest is not None:  # named: every clause has the name's authority, whatever the speakers or mic do
+            decisions.append(Decision(True, "wake", clause.text, heard, f"starts with {e.env.wake.name}", talk=True,
+                                      request=clause.request, clause=i))
+        else:
+            decisions.append(replace(decide(clause.text, addressed, e.env), heard=heard, talk=True,
+                                     request=clause.request, clause=i))
+    return decisions
+
+
 def _talk_heard(m: Machine, e: Heard) -> Step:
     """A talk final: clauses in order. The first runs if nothing does, the rest wait their turn; small talk drops."""
     heard = e.text.strip()
@@ -735,21 +777,9 @@ def _talk_heard(m: Machine, e: Heard) -> Step:
         running = False
     said = spoken(m, utterance)
     since = said.ended if said is not None and said.ended is not None else at
-    addressed = addressing(m, utterance, at)
     queue = m.queue
     first: Command | None = None
-    for i, clause in enumerate(split_clauses(rest if rest is not None else heard)):
-        if clause.kind != "command":
-            small = Decision(False, "small-talk", clause.said, heard, "small talk", talk=True, request=clause.request,
-                             clause=i)
-            effects.append(Ignored(small, utterance))
-            continue
-        if rest is not None:  # named: every clause has the name's authority, whatever the speakers or mic do
-            decision = Decision(True, "wake", clause.text, heard, f"starts with {e.env.wake.name}", talk=True,
-                                request=clause.request, clause=i)
-        else:
-            decision = replace(decide(clause.text, addressed, e.env), heard=heard, talk=True, request=clause.request,
-                               clause=i)
+    for decision in _talk_decisions(m, e, heard, rest, said):
         if not decision.accepted:
             effects.append(Ignored(decision, utterance))
         elif first is None and not running:
@@ -757,7 +787,7 @@ def _talk_heard(m: Machine, e: Heard) -> Step:
             effects.append(first)
         elif sum(w.talk for w in queue) >= TALK_QUEUE_MAX:
             full = Decision(False, "busy", decision.text, heard, "too many commands already waiting", talk=True,
-                            request=clause.request, clause=i)
+                            request=decision.request, clause=decision.clause)
             effects.append(Ignored(full, utterance))
         else:
             queue = (*queue, Waiting(decision, utterance, since, talk=True))
@@ -815,14 +845,14 @@ def _release(m: Machine, e: Release) -> Step:
     if m.state is not State.LISTENING or session is None or session.trigger != e.source or not session.held:
         return Step(m)
     released = replace(session, held=False)
-    if e.hold:  # push-to-talk: the release is the end of speech
+    if e.hold:  # push-to-talk: the release is the end of speech; its command opens a talk (see _heard, fix F3)
         if _speaking_mine(m):
             return Step(replace(m, session=released), (EndUtterance(),))
-        return _idle(m, "released: nothing heard")
+        return _opening(_idle(m, "released: nothing heard"), e.at, session.trigger, marks_from=e.at)
     # A tap opens a talk session (SPEC §5): what he is already saying is its first clause.
     idle = _idle(m, "talk session")
     m, opened = _open_talk(idle.machine, e.at, session.trigger, running=False, marks_from=e.at - e.held - CLAIM_S)
-    return Step(m, (opened, *idle.effects))
+    return Step(m, (*opened, *idle.effects))
 
 
 def _double(m: Machine, e: DoubleTap) -> Step:
@@ -898,6 +928,11 @@ def _wake_heard(m: Machine, e: WakeHeard) -> Step:
 
 def _heard(m: Machine, e: Heard) -> Step:
     m = replace(m, spoken=tuple(replace(s, heard=True) if s.utterance == e.utterance else s for s in m.spoken))
+    said = spoken(m, e.utterance)
+    if said is not None and said.dropped:  # said in a talk that is gone: a new one opened since (fix F3)
+        heard = e.text.strip()
+        return Step(m, (Ignored(Decision(False, "closed", heard, heard, "said in a session that has closed"),
+                                e.utterance),))
     if m.state is State.DICTATING:
         text, stop = split_stop(e.text)
         typed = (Dictated(text, e.utterance),) if text.strip() else ()
@@ -906,6 +941,11 @@ def _heard(m: Machine, e: Heard) -> Step:
         if _finishing(m) and _mine(m, e.utterance):
             return _idle(m, "dictation stopped", *typed, Dictation(False, "tap"))
         return Step(m, typed)
+    if m.state in _ASKING and _moves_on(m, e.text):
+        # In a talk a Clarify waits for one of its choices (fix F3): anything else he says is a clause of its own.
+        # The question goes without a word; what waited behind it was said for its answer, so it goes too.
+        gone = _idle(replace(m, queue=()), "dismissed", Cancelled("dismissed"), *_drop(m.queue, "question dismissed"))
+        return _then(gone, lambda m: _heard(m, e))
     if m.state in _ASKING:
         refused = not_an_answer(m, e.utterance)
         if refused is None:
@@ -925,9 +965,14 @@ def _heard(m: Machine, e: Heard) -> Step:
     if _talk_final(m, e):
         return _talk_heard(m, e)
     decision = decide(e.text, addressing(m, e.utterance, e.at), e.env)
+    said = spoken(m, e.utterance)
+    began = said.started if said is not None else e.at
+    # What he held the key for opens a talk, like "Nova, <command>": it is the first clause (fix F3).
+    held = m.session.trigger if mine and m.session.trigger in ("copilot", "chord") and m.talk is None else None
     if not decision.accepted:
         if mine:
-            return _idle(m, decision.why, Ignored(decision, e.utterance))
+            result = _idle(m, decision.why, Ignored(decision, e.utterance))
+            return _opening(result, e.at, held, marks_from=began) if held else result
         return Step(m, (Ignored(decision, e.utterance),))
     if working and decision.via in ("follow-up", "always"):  # no name, no key: it waits its turn (SPEC §5)
         if len(m.queue) >= QUEUE_MAX:
@@ -936,13 +981,11 @@ def _heard(m: Machine, e: Heard) -> Step:
         said = spoken(m, e.utterance)
         since = said.ended if said is not None and said.ended is not None else e.at
         return Step(replace(m, queue=(*m.queue, Waiting(decision, e.utterance, since))), (Queued(decision, e.utterance),))
-    said = spoken(m, e.utterance)
-    began = said.started if said is not None else e.at
-    opens = decision.via == "wake" and m.talk is None and m.state is not State.PASSTHROUGH  # SPEC §5
+    opens = (decision.via == "wake" or held is not None) and m.talk is None and m.state is not State.PASSTHROUGH
     if decision.wake_only and opens:  # the name alone opens a talk: what he says next is its first clause
         effects = (Preload("wake"), Woke(decision, e.utterance))
         result = _idle(m, "talk session", *effects) if mine else Step(m, effects)
-        return _opening(result, e.at, "wake", marks_from=began)
+        return _opening(result, e.at, held or "wake", marks_from=began)
     if decision.wake_only:
         effects = (Preload("wake"), Woke(decision, e.utterance))
         begun = _begun_after(m, e.utterance, e.at)
@@ -962,8 +1005,8 @@ def _heard(m: Machine, e: Heard) -> Step:
     replaced = _drop(m.queue, "replaced by a new command")
     result = _go(m, State.THINKING, decision.why, *superseded, *replaced, command, session=None, queue=(),
                  deadline=e.at + HEARD_WAIT_S, talk_command=decision.talk or opens)
-    # "Nova, <command>" runs as one command (not split) and opens a talk, paused until it is done.
-    return _opening(result, e.at, "named", marks_from=began) if opens else result
+    # "Nova, <command>" and a held key's words run as one command (not split) and open a talk, paused until done.
+    return _opening(result, e.at, held or "named", marks_from=began) if opens else result
 
 
 def _tick(m: Machine, e: Tick) -> Step:
@@ -1037,10 +1080,12 @@ def _progress(m: Machine, e: Progress) -> Step:
             effects = (Dictation(False, e.why or "stopped"),)
         return _idle(m, e.why or "done", *effects)
     wait = _PROGRESS_DEADLINE.get(e.state)
+    if e.state is State.CLARIFY and m.talk is not None:
+        wait = TALK_CLARIFY_S
     effects = (Dictation(True, e.why or "plan"),) if e.state is State.DICTATING else ()
     result = _go(m, e.state, e.why or e.state.value, *effects, session=None,
                  deadline=e.at + wait if wait is not None else None,
-                 asked_at=e.at if e.state in _ASKING else None)
+                 asked_at=e.at if e.state in _ASKING else None, choices=e.choices if e.state is State.CLARIFY else ())
     closes = {State.PASSTHROUGH: "voice mode", State.TEACHING: "teaching"}.get(e.state)
     if closes is not None:  # voice mode and teaching take the mic over: the talk ends
         return _then(result, lambda m: _close_talk(m, e.at, closes, forget_pending=True))

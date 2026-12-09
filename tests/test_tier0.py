@@ -463,6 +463,10 @@ def test_whats_due_for_one_course():
     ("type this", [step("dictation", op="start")]),
     ("take a note", [step("dictation", op="start")]),
     ("let me dictate", [step("dictation", op="start")]),
+    ("type", [step("dictation", op="start")]),  # fix F3: bare "type" in a session starts dictation
+    ("Type.", [step("dictation", op="start")]),
+    ("start typing", [step("dictation", op="start")]),
+    ("dictation mode", [step("dictation", op="start")]),
     ("paste my last dictation", [step("dictation", op="paste")]),
     ("paste the last dictation again", [step("dictation", op="paste")]),
     ("open a google doc", [step("docs_new")]),
@@ -481,6 +485,7 @@ def test_plain_type_and_paste_and_google_docs_home_stay_as_they_were():
     assert one("type hello world") == step("type_text", text="hello world", submit=False)
     assert one("paste") == step("press", keys="ctrl+v")
     assert one("open google docs") == step("open_url", url="https://docs.google.com")
+    assert one("type mode") == step("type_text", text="mode", submit=False)
 
 
 @pytest.mark.parametrize(("text", "expected"), [

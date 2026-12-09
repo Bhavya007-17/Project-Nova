@@ -9,6 +9,7 @@ from nova.brain.plan import Plan, step
 from nova.brain.router import Router, describe_handoff
 from nova.brain.tier0 import Tier0Resolver
 from nova.brain.tier1 import Thought
+from nova.events import BRAIN_OFFLINE
 from nova.gate import Addressing, Env, WakeName, decide
 
 EMPTY = Context(None, (), (), None, False, 0.0)
@@ -22,8 +23,9 @@ class FakeTier1:
         self.calls = []
         self.aborted = False
 
-    def think(self, text, seen, catalog=None, *, asked=None, answer=None, choice=None):
+    def think(self, text, seen, catalog=None, *, asked=None, answer=None, choice=None, **extra):
         self.calls.append((text, asked, answer))
+        self.extras = getattr(self, "extras", []) + [extra]
         answer_ = self.answers.pop(0)
         if isinstance(answer_, Thought):
             return answer_
@@ -109,6 +111,11 @@ def test_settle_yes_no_and_no_means_cancelled():
     assert yes.plan.steps == (step("open_app", app="Notepad"),)
     no = router.settle(routed, "I kinda want notepad up", EMPTY, CATALOG, Asker(confirm=False))
     assert no.plan is None and no.cancelled
+    # In a talk the same question is a Clarify with its one choice (fix F3): the next clause can move on from it.
+    asker = Asker(choose=0)
+    talked = router.settle(routed, "I kinda want notepad up", EMPTY, CATALOG, asker, via="talk")
+    assert asker.asked == [("choose", routed.plan.question, routed.plan.choices)] and len(routed.plan.choices) == 1
+    assert talked.plan.steps == (step("open_app", app="Notepad"),)
 
 
 def test_the_models_question_goes_back_to_it_with_his_answer():
@@ -350,8 +357,116 @@ def test_context_only_goes_to_talk_clauses():
     router.route("make a new one in there", EMPTY, CATALOG, talk=True, via="talk")
     assert tier1.befores == ["absent", ("open notepad: Opened Notepad",)]
     # his answer to the model's question goes back with the same context
-    routed = router.route("open the thing", EMPTY, CATALOG, talk=True, via="talk")
-    router.settle(routed, "open the thing", EMPTY, CATALOG, Asker(choose=1), via="talk")
+    routed = router.route("open the notepad thing i had", EMPTY, CATALOG, talk=True, via="talk")
+    router.settle(routed, "open the notepad thing i had", EMPTY, CATALOG, Asker(choose=1), via="talk")
     assert tier1.befores[2:] == [("open notepad: Opened Notepad",)] * 2
     router.forget_talk()
     assert router.before == ()
+
+
+# --- fix F3: what a talk clause shows -----------------------------------------------------------------------------
+
+def talk(text, *answers, request=True, router=None):
+    router = router or Router(FakeTier1(*answers))
+    return router.route(text, EMPTY, CATALOG, talk=True, via="talk", request=request)
+
+
+def test_a_talk_clause_with_no_plan_shows_nothing():
+    unsaid = {"kind": "act", "steps": [{"action": "type_text", "text": "dear sir"}], "confidence": 0.9}
+    routed = talk("can you look into it", unsaid)
+    assert routed.plan is None and routed.quiet and not routed.cancelled
+    teach = talk("can you reorganize the desktop icons", {"kind": "teach", "steps": [], "confidence": 0.8})
+    assert teach.plan is None and teach.quiet
+    keyed = Router(FakeTier1(unsaid)).route("can you look into it", EMPTY, CATALOG, talk=True, via="key")
+    assert keyed.plan is None and not keyed.quiet and keyed.note  # a held key still hears why
+
+
+def test_an_app_he_asked_for_that_isnt_here_is_still_said_in_a_talk():
+    missing = {"kind": "act", "steps": [{"action": "open_app", "app": "Frobnicator"}], "confidence": 0.95}
+    routed = talk("open frobnicator", missing)
+    assert routed.plan is None and not routed.quiet and "Frobnicator" in routed.note
+    aside = talk("frobnicator was a weird name", missing, request=False)
+    assert aside.plan is None and aside.quiet  # said in passing: nothing
+
+
+def test_the_model_failing_on_a_talk_request_is_said_but_not_on_chatter():
+    timeout = Thought(error="The local model took too long.", ms=9000.0)
+    asked = talk("can you look into it", timeout)
+    assert asked.plan is None and not asked.quiet and asked.note == "The local model took too long."
+    aside = talk("that was a long day", Thought(error="The local model took too long.", ms=9000.0), request=False)
+    assert aside.plan is None and aside.quiet
+
+
+def test_brain_offline_is_said_once_a_talk_session():
+    router = Router(FakeTier1(*[Thought(error=BRAIN_OFFLINE) for _ in range(4)]))
+    first = talk("that was a long day", request=False, router=router)
+    assert first.plan is None and not first.quiet and first.note == BRAIN_OFFLINE
+    again = talk("can you look into it", router=router)
+    assert again.plan is None and again.quiet  # said once this session
+    router.forget_talk()  # a new session
+    assert not talk("that was a long day", request=False, router=router).quiet
+    keyed = router.route("can you look into it", EMPTY, CATALOG, talk=True, via="key")
+    assert not keyed.quiet  # a held key always hears it
+
+
+END = {"kind": "act", "steps": [{"action": "listening", "op": "end_session"}], "confidence": 0.9}
+
+
+def test_only_tier_0_closing_phrases_end_a_talk():
+    tier1 = talk("well I should get going now", END)
+    assert tier1.plan is None and tier1.quiet
+    tier0 = talk("that's all")
+    assert tier0.tier == "0" and tier0.plan.steps == (step("listening", op="end_session"),)
+    keyed = Router(FakeTier1(END)).route("well I should get going now", EMPTY, CATALOG, talk=True, via="key")
+    assert keyed.plan.steps == (step("listening", op="end_session"),)  # held key: the model's word counts
+
+
+def typed(words):
+    return {"kind": "act", "steps": [{"action": "type_text", "text": words}], "confidence": 0.9}
+
+
+def test_a_talk_clause_is_never_typed_or_searched_back_as_it_was_said():
+    assert talk("Hey there.", typed("Hey there"), request=False).quiet
+    assert talk("um, chapter three", typed("chapter three"), request=False).quiet
+    searched = {"kind": "act", "steps": [{"action": "web_search", "query": "piano covers"}], "confidence": 0.9}
+    assert talk("piano covers", searched, request=False).quiet
+    # a typing verb or words around the text: typed as asked
+    titled = talk("make the title say hello", typed("hello"))
+    assert titled.plan.steps == (step("type_text", text="hello", submit=False),)
+    assert talk("type hey there", typed("hey there")).plan.kind == "act"
+    keyed = Router(FakeTier1(typed("Hey there"))).route("Hey there.", EMPTY, CATALOG, talk=True, via="key")
+    assert keyed.plan.kind == "act"  # held for it: typed
+
+
+def test_a_statement_in_a_talk_is_flagged_to_the_model():
+    tier1 = FakeTier1(IGNORE, IGNORE, IGNORE)
+    router = Router(tier1)
+    talk("the weather is nice today", request=False, router=router)
+    talk("can you open the weather", request=True, router=router)
+    router.route("the weather is nice today", EMPTY, CATALOG, talk=True, via="key", request=False)
+    assert [e.get("statement") for e in tier1.extras] == [True, None, None]
+
+
+
+def test_in_a_talk_the_model_never_asks_about_a_clause_that_names_nothing_it_knows():
+    pass_which = {"kind": "clarify", "steps": [], "confidence": 0.3, "question": "Pass which one?",
+                  "choices": ["Google Chrome", "Notepad"]}
+    assert talk("can you pass me that", pass_which).quiet
+    named = talk("can you put notepad up", QUESTION)
+    assert named.plan.kind == "clarify" and not named.quiet  # he named an app: the question stands
+    keyed = Router(FakeTier1(pass_which)).route("can you pass me that", EMPTY, CATALOG, talk=True, via="key")
+    assert keyed.plan.kind == "clarify"  # held for it: asked
+
+
+def test_in_a_talk_a_sound_alike_guess_about_nothing_named_is_dropped():
+    guess = talk("can you sort these out", IGNORE)
+    assert guess.plan is None and guess.quiet
+    keyed = Router(FakeTier1(IGNORE)).route("can you sort these out", EMPTY, CATALOG, talk=True, via="key")
+    assert keyed.plan.kind == "clarify" and keyed.plan.guess
+
+
+
+def test_in_a_talk_type_alone_starts_dictation():
+    for said in ("type", "Type.", "start typing", "dictation mode"):
+        routed = talk(said)
+        assert routed.tier == "0" and [s.action for s in routed.plan.steps] == ["dictation"] and not routed.quiet

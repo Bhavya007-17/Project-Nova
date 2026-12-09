@@ -313,7 +313,7 @@ class Triggers:
             elif state is None:
                 _log.warning("brain asked for an unknown state %r", item.state)
             else:
-                self._feed(Progress(state, now, item.why), now)
+                self._feed(Progress(state, now, item.why, item.choices), now)
         elif isinstance(item, IslandAction):
             if item.what == "no" and outputs(self._machine).asking:
                 self._feed(Cancel(now, "No"), now)  # the island's No = Esc; Yes / a choice is the brain's
@@ -339,8 +339,8 @@ class Triggers:
     def _answer_key(self, event: TriggerEvent, now: float) -> None:
         """Enter / 1-4 from the hook while the island asks: the same as clicking it."""
         asking = outputs(self._machine).asking
-        if asking == "confirm" and event.key == "enter":
-            self._bus.publish(IslandAction("yes", now, via="key"))
+        if event.key == "enter" and (asking == "confirm" or asking == "clarify" and len(self._machine.choices) == 1):
+            self._bus.publish(IslandAction("yes", now, via="key"))  # a one-choice question ("Open Notepad?") too
         elif asking == "clarify" and event.key.isdigit():
             self._bus.publish(IslandAction("choice", now, index=int(event.key) - 1, via="key"))
 

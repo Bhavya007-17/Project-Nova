@@ -115,6 +115,20 @@ memories aren't shared, this file is.
 - The session context costs ~12–13 prompt tokens per `before` entry on qwen3.5:4b; five add ~64 tokens and
   10–16 ms. llama-server's `prompt_tokens` counts only what isn't cached: 42–82 per Tier 1 clause in the replay,
   the static prefix not included.
+- **Chatter in a session does nothing and asks nothing (fix F3).** `nova eval --sessions` 72/78 → 77/78 clauses
+  right, actions on the 28 small-talk lines 3 → 0. The five TTS chatter replays (sessions 8–12: a friend in the room,
+  reading aloud, half sentences, asking a person, a phone call) act on no chatter line and ask no question. End of
+  clause → action start p50 0.32–0.47 s on Tier 0 (replays 1, 2, 8–12), 1.13–1.17 s on Tier 1 (replays 1–2).
+- **A command behind chatter waits one model call (fix F3).** Reading aloud with 400 ms pauses, SAPI's endpoint merges
+  four lines into one final: one long clause (80 prompt tokens) goes to Tier 1, and the next command waited
+  2,544 → 1,696 ms behind it (Tier 0 itself 2 ms). Cutting that further means not asking the model at all about a
+  clause that is no request and names nothing Nova knows.
+- **One line in `_RULES` moves every Tier 1 answer, not only the ones it is for.** The `statement` rule (F3) changed
+  keyed requests too: `nova eval` 96.2 → 96.6 %, false actions on negatives 11 → 9 of 111, but past the follow-up gate
+  1 → 2 (a verb-first conversation line now autoscrolls). Rerun `nova eval` after any change to the prompt.
+- **A dismissed talk question ends its command without a result.** `Cancelled("dismissed")` goes out as
+  `SessionCancelled`; the asker returns None and the brain publishes nothing for a cancelled command, so nothing from
+  the old command lands on the clause that dismissed it.
 
 ## Local LLM (Ollama 0.30–0.40)
 - **Never pick a `*-cloud` tag** — Ollama lists cloud models next to local ones. `is_cloud()` filters them.

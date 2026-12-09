@@ -376,6 +376,18 @@ def test_idle_inside_a_talk_goes_back_to_listening():
     assert stopped.state == "listening" and stopped.steps == ()
 
 
+def test_a_talk_question_that_goes_leaves_no_question_behind():
+    choices = ("Notepad", "Sticky Notes")
+    view = feed(opened(), go("idle", "thinking"), clause(1, "can you put the notes up"),
+                Asking("clarify", "Open which one?", choices), go("thinking", "clarify"))
+    assert view.state == "clarify" and view.choices == choices
+    for gone in (go("clarify", "idle", "dismissed"), go("clarify", "idle", "no answer")):  # fix F3
+        after = reduce(view, gone)
+        assert after.state == "listening" and after.question == "" and after.choices == () and not after.interactive
+    after = feed(view, go("clarify", "idle", "dismissed"), go("idle", "thinking"), clause(2, "open chrome"))
+    assert after.state == "thinking" and after.question == "" and after.choices == ()
+
+
 def test_each_clause_shows_its_own_faces():
     view = feed(opened(), final(1, "Open Notepad and then create a new note."), talk("paused", "running"))
     assert view.state == "listening" and view.words == "Open Notepad and then create a new note." and view.final
@@ -479,6 +491,18 @@ def test_a_command_that_opens_the_talk_keeps_its_words():
     assert (view.state, view.words) == ("thinking", "open chrome")
     late = feed(READY, go("idle", "thinking", "wake"), gated(1, "open chrome"), talk("opened", "named"))
     assert (late.state, late.words) == ("thinking", "open chrome")  # either order
+
+
+def test_a_hold_that_opens_the_talk_keeps_its_words():
+    # Fix F3: the held words are the talk's first command; the pill never blanks between the release and the final.
+    held = feed(READY, go("idle", "listening", "Copilot key"), partial(1, "open note"))
+    released = reduce(held, go("listening", "thinking", "heard you"))
+    assert released.words == "open note" and not released.talk
+    view = feed(released, final(1, "Open Notepad."), talk("opened", "copilot"), gated(1, "Open Notepad."))
+    assert (view.state, view.words, view.talk) == ("thinking", "Open Notepad.", True)
+    view = feed(view, go("thinking", "acting"), CommandFinished(True, "Opened Notepad"), go("acting", "done"),
+                talk("resumed", "done"), go("done", "idle"))
+    assert view.state == "listening" and view.visible  # the session stays open after the release
 
 
 # --- guide mode (Stage 07d): Nova rings each step and he clicks it ---------------------------------------------
