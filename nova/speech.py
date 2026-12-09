@@ -39,6 +39,7 @@ from .events import (
     SpeechReady,
     SpeechStarted,
 )
+from .health import Decodes
 from .log import TraceLog
 from .stt.base import Transcriber
 from .vad import DICTATION_RULES, FRAME, TALK_RULES, EndpointRules, Endpointer, EnergyGate, Silero, unaddressed
@@ -127,6 +128,8 @@ class _Lane:
         self._queue: collections.deque[_Job] = collections.deque()
         self._running = False
         self._closed = False
+        self.decoded = 0  # running totals for the health line (written on this lane's thread only)
+        self.decode_s = 0.0
         self._thread = threading.Thread(target=self._loop, name=f"nova-stt-{name}", daemon=True)
         self._thread.start()
 
@@ -174,6 +177,8 @@ class _Lane:
                 _log.exception("speech-to-text failed")
                 text, error = "", f"{type(exc).__name__}: {exc}"
             stt_ms = (time.perf_counter() - began) * 1000
+            self.decoded += 1
+            self.decode_s += stt_ms / 1000
             with self._cv:
                 self._running = False
             self._deliver(_Result(job, text, stt_ms, error))
@@ -241,7 +246,9 @@ class SpeechWorker:
         self._heard_sound = False
         self._warned_silent = False
         self._why_next = "listening"
-        # Counters for `nova listen` and the bench.
+        # Counters for `nova listen`, the bench and the health line.
+        self._utterances = 0
+        self._skipped = 0
         self.frames = 0
         self.vad_frames = 0
         self.ready = threading.Event()
@@ -311,6 +318,19 @@ class SpeechWorker:
     @property
     def source(self) -> Source:
         return self._source
+
+    @property
+    def decodes(self) -> Decodes:
+        """Running totals for the health line (any thread; each number is written by one thread)."""
+        partial, final = self._partial_lane, self._final_lane
+        return Decodes(
+            utterances=self._utterances,
+            partials=partial.decoded if partial else 0,
+            finals=final.decoded if final else 0,
+            partial_s=partial.decode_s if partial else 0.0,
+            final_s=final.decode_s if final else 0.0,
+            skipped=self._skipped,
+        )
 
     # --- the worker thread ---------------------------------------------------------------
 
@@ -510,6 +530,7 @@ class SpeechWorker:
             utt = self._ep.active
             assert utt is not None
             self._talks[event.utterance] = _Talk(event, next_partial=utt.speech_start + PARTIAL_EVERY)
+            self._utterances += 1
             self._bus.publish(event)
             return
         self._bus.publish(event)

@@ -17,6 +17,7 @@ from .bus import Bus
 from .chrome.bridge import Bridge, BridgeInfo
 from .config import settings_store
 from .events import ConfigChanged, MicChanged, PowerChanged, SpeechReady
+from .health import HealthMeter
 from .hook import TriggerHook
 from .keys import TriggerKeys
 from .log import TraceLog, setup_app_log
@@ -118,6 +119,15 @@ def run() -> int:
     lock = LockWatcher(speech.set_locked)
     lock.start()
     speech.start()
+    # The health line (fix F2): CPU, memory, decodes, hook, mic and brain in nova.log once a minute.
+    stats = hook.hook.stats
+    health = HealthMeter(
+        decodes=lambda: speech.decodes,
+        hook=lambda: (stats.late, stats.reinstalls),
+        mic=lambda: speech.source.name if speech.source.is_open else "closed",
+        brain=lambda: getattr(brain.status.said, "line", ""),
+    )
+    health.start()
     try:
         from .tray import run_tray
 
@@ -128,6 +138,7 @@ def run() -> int:
     finally:
         for stop in unsubscribe:
             stop()
+        health.close()
         hook.close()
         brain.close()
         bridge.close()

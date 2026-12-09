@@ -366,3 +366,14 @@ def test_the_padded_retry_is_for_finals_only(make):
     h.next(FinalTranscript)
     assert {lane for lane, _ in stt.retries} == {"nova-stt-partial", "nova-stt-final"}
     assert all(retry == (lane == "nova-stt-final") for lane, retry in stt.retries)
+
+
+def test_decodes_count_utterances_and_both_lanes(make):
+    harness = make(FakeStt())
+    harness.source.feed(speech_ms=1200, silence_ms=800)
+    harness.next(FinalTranscript)
+    decodes = harness.worker.decodes
+    assert decodes.utterances == 1
+    assert decodes.partials >= 1 and decodes.finals >= 1
+    assert decodes.partial_s >= 0.0 and decodes.final_s >= 0.0
+    assert decodes.skipped == 0
