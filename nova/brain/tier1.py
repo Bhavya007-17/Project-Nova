@@ -330,7 +330,10 @@ class Tier1:
         Raises LLMError when it can't."""
         began = time.perf_counter()
         choice = choice or self._pinned or self._governor.choose(fresh=True)
-        with self._loading():
+        # Warming only when something loads: a warm-up of a resident model (the wake preload, keep-alive renewals) is
+        # a cached prefix read, and saying "warming" for it flickered the tray and log (fix F1b).
+        cold = not self._loader.resident(choice.model)  # (also while a load of it is under way)
+        with self._loading() if cold else nullcontext():
             load = self._load(choice, self._settings())
             load.wait()
         if load.error:

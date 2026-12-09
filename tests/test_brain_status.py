@@ -289,3 +289,44 @@ def test_tray_tooltip_carries_the_brain_line():
     assert tooltip(False, BrainStatus("ready", "llama-server from disk")) == (
         "Nova - off\nBrain ready (llama-server from disk)")
     assert BRAIN_OFFLINE in tooltip(True, BrainStatus("offline", UPDATED))
+
+
+# --- no flicker: a warm-up of a resident model isn't a load (fix F1b) ----------------------------------------------
+
+
+def _tier1_with(status, client):
+    from test_tier1 import FakeGovernor
+
+    from nova.brain.tier1 import Tier1
+
+    governor = FakeGovernor()
+    governor.current = governor.choose()  # the model in use, for keep_warm(only_if_resident=True)
+    return Tier1(client, governor, lambda: Llm(), lambda: CATALOG, loader=Loader(client), status=status)
+
+
+@pytest.mark.parametrize("how", ["warm", "preload", "keep_warm"])
+def test_a_warm_up_of_a_resident_model_publishes_no_status(how):
+    from test_tier1 import FakeOllama
+
+    probes = Probes()
+    status = probes.status()
+    status.check()
+    t = _tier1_with(status, FakeOllama("qwen35"))  # both models resident
+    if how == "warm":
+        t.warm()
+    elif how == "preload":
+        t.preload("wake")
+    else:
+        t.keep_warm(only_if_resident=True)
+    time.sleep(0.2)  # preload and keep_warm run in the background
+    assert [s.state for s in probes.published] == ["ready"]  # the first check only: no "warming" round trip
+
+
+def test_a_warm_up_of_a_cold_model_is_still_warming():
+    from test_tier1 import FakeOllama
+
+    probes = Probes()
+    status = probes.status()
+    status.check()
+    _tier1_with(status, FakeOllama("qwen35", resident=())).warm()
+    assert [s.state for s in probes.published] == ["ready", "warming", "ready"]
