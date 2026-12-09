@@ -226,6 +226,26 @@ def _spawn(args: list[str], env: Mapping[str, str]) -> subprocess.Popen:
     return proc
 
 
+_BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
+_NORMAL_PRIORITY_CLASS = 0x00000020
+QUIET_S = 10.0  # a quiet CPU start must follow its request at once (the move asks just before it warms)
+
+
+def _priority(proc: subprocess.Popen, normal: bool) -> None:
+    """The child's CPU priority class: below normal while a move loads it and reads the prefix (~20 s of CPU next to
+    his work; fix F1b), normal once that ends or he asks."""
+    if os.name != "nt":
+        return
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.SetPriorityClass.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        flag = _NORMAL_PRIORITY_CLASS if normal else _BELOW_NORMAL_PRIORITY_CLASS
+        if not kernel32.SetPriorityClass(int(proc._handle), flag):  # noqa: SLF001 - the process handle
+            raise ctypes.WinError(ctypes.get_last_error())
+    except Exception:  # noqa: BLE001 - it loads at the usual priority
+        _log.debug("couldn't set llama-server's priority", exc_info=True)
+
+
 def _timer(seconds: float, callback: Callable[[], None]) -> Callable[[], None]:
     timer = threading.Timer(seconds, callback)
     timer.daemon = True
@@ -285,8 +305,12 @@ class LlamaServer:
     def __init__(self, *, exe: Path | None = None, spawn: Callable[[list[str], Mapping[str, str]], Any] = _spawn,
                  health: Callable[[int], bool] = _health, free_port: Callable[[], int] = _free_port,
                  clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
-                 timer: Callable[[float, Callable[[], None]], Callable[[], None]] = _timer) -> None:
+                 timer: Callable[[float, Callable[[], None]], Callable[[], None]] = _timer,
+                 priority: Callable[[Any, bool], None] = _priority) -> None:
         self._exe = exe
+        self._priority = priority
+        self._quiet_at: float | None = None  # a move asked for a quiet CPU start then
+        self._quiet_proc: Any = None  # the child started quietly, until its warm-up ends or someone asks
         self._spawn = spawn
         self._health = health
         self._free_port = free_port
@@ -321,6 +345,30 @@ class LlamaServer:
             return f"{EXE} isn't on this laptop (it comes with Ollama 0.30)"
         return self._broken
 
+    @property
+    def in_flight(self) -> bool:
+        """A request is running on the child now."""
+        with self._lock:
+            return self._busy > 0
+
+    def quiet_cpu_start(self) -> None:
+        """The next start, if it is a CPU model's and comes at once, runs below normal priority until its first request
+        (the warm-up's prefix read) ends or another caller comes (the VRAM watch moving the model to the CPU while he
+        works; fix F1b)."""
+        with self._lock:
+            self._quiet_at = self._clock()
+
+    def hurry(self) -> None:
+        """Someone waits for the model now: a quiet start runs at normal priority from here."""
+        with self._lock:
+            self._raise()
+
+    def _raise(self) -> None:
+        """Lock held: a child started quietly goes to normal priority (once)."""
+        proc, self._quiet_proc = self._quiet_proc, None
+        if proc is not None and proc is self._proc:
+            self._priority(proc, True)
+
     def serves(self, model: str) -> bool:
         """The child is running — or starting — for ``model``."""
         with self._lock:
@@ -354,6 +402,7 @@ class LlamaServer:
             alive = self._proc is not None and self._proc.poll() is None
             same = alive and s is not None and (s.model, s.gguf, s.layers, s.ctx) == want
             if same and self._ready and s is not None:
+                self._raise()  # another caller while a move's warm-up reads the prefix
                 if hold:
                     self._busy += 1
                 return s
@@ -372,10 +421,16 @@ class LlamaServer:
                     _log.warning("%s", self._broken)
                     raise LLMError(self._broken) from error
                 self._serving = Serving(model, gguf, layers, ctx, port, size, 0.0)
+                quiet, self._quiet_at = self._quiet_at, None
+                if layers == 0 and quiet is not None and self._clock() - quiet < QUIET_S:
+                    self._quiet_proc = self._proc
+                    self._priority(self._proc, False)
                 self._ready = False
                 self._started_at = self._clock()
                 self._broken = ""
                 _log.info("llama-server starting: %s, %s", model, "GPU" if layers > 0 else "CPU")
+            else:
+                self._raise()  # someone else asks while a move loads it
             proc, serving, started = self._proc, self._serving, self._started_at
         assert serving is not None
         while True:
@@ -414,6 +469,7 @@ class LlamaServer:
     def _kill(self) -> None:
         """Lock held: end the child (if any) and forget it."""
         proc, self._proc, self._serving, self._ready = self._proc, None, None, False
+        self._quiet_proc = None
         if self._cancel_timer is not None:
             self._cancel_timer()
             self._cancel_timer = None
@@ -451,8 +507,10 @@ class LlamaServer:
                 self._busy -= 1
 
     def used(self, keep_alive: float | None) -> None:
-        """A request ended: stop the child when it stays unused for ``keep_alive`` s (None = never, 0 = now)."""
+        """A request ended: stop the child when it stays unused for ``keep_alive`` s (None = never, 0 = now). A quiet
+        start's warm-up (its first request: the prefix read, most of its CPU) is over: normal priority from here."""
         with self._lock:
+            self._raise()
             if self._proc is None:
                 return
             if self._cancel_timer is not None:
@@ -524,6 +582,10 @@ class LlamaClient(Ollama):
     @property
     def server(self) -> Any:
         return self._server
+
+    def hurry(self) -> None:
+        """A caller joined a load under way (``Loader``): it runs at full speed from now on."""
+        self._server.hurry()
 
     def sibling(self) -> LlamaClient:
         return LlamaClient(self.url, self._server, self._runtime, files=self._files, via_ollama=self._via_ollama,

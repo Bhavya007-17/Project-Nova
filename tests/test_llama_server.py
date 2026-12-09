@@ -163,13 +163,15 @@ class Rig:
 
     def __init__(self, *, healthy_after=0, exe=EXE):
         self.now = 100.0
+        self.priorities: list[tuple[int, bool]] = []  # (pid, normal)
         self.procs: list[FakeProc] = []
         self.spawned: list[list[str]] = []
         self.healthy_after = healthy_after  # health checks that fail before the model is ready
         self.checks = 0
         self.timers: list[tuple[float, object]] = []
         self.server = LlamaServer(exe=exe, spawn=self._spawn, health=self._health, free_port=lambda: 5000 + len(self.procs),
-                                  clock=lambda: self.now, sleep=self._sleep, timer=self._timer)
+                                  clock=lambda: self.now, sleep=self._sleep, timer=self._timer,
+                                  priority=lambda proc, normal: self.priorities.append((proc.pid, normal)))
 
     def _spawn(self, args, env):
         self.spawned.append(args)
@@ -756,3 +758,76 @@ def test_auto_falls_back_to_ollama_when_the_child_cannot_be_spawned(both):
     rig.server._spawn = refuse
     client = LlamaClient(f"http://127.0.0.1:{both}", rig.server)
     assert json.loads(client.generate("qwen:4b", "P").text) == {"via": "ollama"}
+
+
+# --- a move to the CPU starts quietly (fix F1b) --------------------------------------------------------------------
+
+
+def test_a_quiet_cpu_start_stays_below_normal_through_its_warm_up_then_normal():
+    rig = Rig(healthy_after=3)
+    rig.server.quiet_cpu_start()
+    rig.ensure("qwen:2b", layers=0)
+    assert rig.priorities == [(1, False)]  # ready after ~2.6 s; the prefix read (~17 s of CPU) is still to come
+    rig.server.used(600.0)  # the warm-up's request ended
+    assert rig.priorities == [(1, False), (1, True)]
+
+
+def test_another_caller_of_a_ready_quiet_child_raises_it():
+    rig = Rig()
+    rig.server.quiet_cpu_start()
+    rig.ensure("qwen:2b", layers=0)  # the move's warm-up, reading the prefix
+    rig.ensure("qwen:2b", layers=0)  # his request meanwhile
+    assert rig.priorities == [(1, False), (1, True)]
+
+
+def test_a_request_joining_a_quiet_start_raises_it_to_normal_at_once():
+    rig = Rig(healthy_after=40)
+    rig.server.quiet_cpu_start()
+    with pytest.raises(LLMError, match="took too long"):
+        rig.ensure("qwen:2b", layers=0, timeout=1.0)  # (the move's warm-up, still loading)
+    assert rig.priorities == [(1, False)]
+    seen = []  # the priorities while his request waits for the load
+    rig.ensure("qwen:2b", layers=0, cancelled=lambda: seen.append(list(rig.priorities)) or False)
+    assert seen[0] == [(1, False), (1, True)]  # raised when he asked, not when the load ended
+    assert rig.priorities == [(1, False), (1, True)]
+
+
+def test_hurry_raises_a_quiet_start_once_and_leaves_others_alone():
+    rig = Rig(healthy_after=40)
+    rig.server.hurry()  # nothing running: nothing to do
+    rig.server.quiet_cpu_start()
+    with pytest.raises(LLMError, match="took too long"):
+        rig.ensure("qwen:2b", layers=0, timeout=1.0)
+    rig.server.hurry()
+    rig.server.hurry()
+    assert rig.priorities == [(1, False), (1, True)]
+
+
+def test_the_client_hurries_its_server():
+    rig = Rig()
+    hurried = []
+    rig.server.hurry = lambda: hurried.append(True)
+    LlamaClient(server=rig.server).hurry()
+    assert hurried == [True]
+
+
+def test_only_the_next_cpu_start_is_quiet():
+    rig = Rig()
+    rig.server.quiet_cpu_start()
+    rig.ensure("qwen:4b", layers=99)  # the move picked the GPU after all: the flag is used up
+    rig.ensure("qwen:2b", layers=0)
+    assert rig.priorities == []
+
+
+def test_a_stale_quiet_flag_is_ignored():
+    rig = Rig()
+    rig.server.quiet_cpu_start()
+    rig.now += 30.0  # the move never started a child; a request's start later is not slowed
+    rig.ensure("qwen:2b", layers=0)
+    assert rig.priorities == []
+
+
+def test_starts_are_normal_priority_by_default():
+    rig = Rig()
+    rig.ensure("qwen:2b", layers=0)
+    assert rig.priorities == []

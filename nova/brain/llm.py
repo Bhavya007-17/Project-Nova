@@ -307,11 +307,14 @@ class Loader:
         """Start loading ``model`` — reading ``prompt`` once, so a hybrid model like Qwen 3.5 keeps a resume point at
         its end — or join the load of it already under way. Never blocks."""
         with self._lock:
-            current = self._loads.get(model)
-            if current is not None:
-                return current
-            job = Load(model)
-            self._loads[model] = job
+            joined = self._loads.get(model)
+            if joined is None:
+                job = self._loads[model] = Load(model)
+        if joined is not None:
+            hurry = getattr(self._client, "hurry", None)  # llama-server: a quiet start (a move) waits for no one
+            if hurry is not None:
+                hurry()
+            return joined
         threading.Thread(target=self._run, args=(job, dict(options), keep_alive, prompt), name="nova-llm-load",
                          daemon=True).start()
         return job

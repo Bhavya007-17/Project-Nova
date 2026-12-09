@@ -330,8 +330,13 @@ class Brain:
                             warmed=lambda: bus.publish(BrainProgress("thinking")), status=self.status)
         self._hands.pointer.meaning = meaning.asker(self._tier1)  # click by meaning (Stage 07d)
         self._hands.picker = task.model_picker(self._tier1)  # a task's next step (Stage 07d)
-        # Every 15 s: the VRAM watch, keep_alive: plugged across AC / battery, the status every 30 s (fix F1).
-        upkeep = Upkeep(self.status, self._governor, self._tier1, lambda: settings().llm.keep_alive, ac)
+        # Every 15 s: the VRAM watch, keep_alive: plugged across AC / battery, the status every 30 s (fix F1). On AC
+        # the watch moves the model between GPU and CPU, never while a command, a talk session or a dictation runs
+        # or an LLM request is in flight (fix F1b).
+        server = client.server
+        upkeep = Upkeep(self.status, self._governor, self._tier1, lambda: settings().llm.keep_alive, ac,
+                        busy=lambda: self._busy or self._talk_open or self._dictating or server.in_flight,
+                        quiet=server.quiet_cpu_start)
         self._upkeep_stop = threading.Event()
         self._upkeep_thread = threading.Thread(target=upkeep.run, args=(self._upkeep_stop,),
                                                name="nova-brain-upkeep", daemon=True)

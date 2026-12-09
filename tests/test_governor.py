@@ -211,3 +211,67 @@ def test_a_forced_device_is_left_alone():
     llm = replace(LLM, device="gpu")
     g = Governor(FakeClient(), lambda: llm, vram=lambda: 6.0, clock=lambda: 0.0, resolve=stored_only("small:2b"))
     assert g.choose().model == "big:4b"  # what he asked for; the status says it can't run
+
+
+# --- the VRAM watch moves the model (fix F1b) ----------------------------------------------------------------------
+
+
+def test_squeeze_reads_simulated_vram():
+    from dataclasses import replace
+
+    llm = [LLM]
+    clock = Clock()
+    client = FakeClient(loaded=[("big:4b", int(3.5 * GB), int(3.5 * GB))])
+    g = Governor(client, lambda: llm[0], vram=lambda: 6.0, clock=clock)
+    assert g.choose().device == "gpu"
+    clock.now += 120.0
+    assert not g.squeeze()  # 6 GB really free
+    llm[0] = replace(LLM, simulate_free_vram_gb=0.5)
+    assert g.squeeze() and client.unloaded == ["big:4b"]
+
+
+def on_cpu(free=6.0, resident=True, llm=LLM):
+    """A governor whose last choice was the CPU model (VRAM was short), then ``free`` GB on the GPU."""
+    vram = [0.5]
+    client = FakeClient(loaded=[("small:2b", int(1.9 * GB), 0)] if resident else [])
+    g = Governor(client, lambda: llm, vram=lambda: vram[0], clock=Clock())
+    assert g.choose().device == ("cpu" if llm.device != "gpu" else "gpu")
+    vram[0] = free
+    return g
+
+
+def test_room_on_the_gpu_while_the_cpu_model_runs():
+    assert on_cpu(free=6.0).gpu_room()
+
+
+def test_no_room_or_nothing_loaded_or_a_forced_device_means_stay():
+    from dataclasses import replace
+
+    assert not on_cpu(free=3.0).gpu_room()  # 3.3 GB need + 1 GB headroom
+    assert not on_cpu(free=6.0, resident=False).gpu_room()  # the CPU model isn't loaded: nothing to move
+    assert not on_cpu(free=6.0, llm=replace(LLM, device="cpu")).gpu_room()
+    assert not on_cpu(free=6.0, llm=replace(LLM, simulate_free_vram_gb=0.5)).gpu_room()
+    assert not governor(free=6.0).gpu_room()  # nothing chosen yet
+
+
+def test_no_room_when_the_gpu_model_runs_already():
+    g = governor(free=6.0)
+    assert g.choose().device == "gpu" and not g.gpu_room()
+
+
+def test_room_brings_the_gpu_model_back_when_it_ran_on_the_cpu_for_want_of_a_cpu_model():
+    vram = [0.5]
+    client = FakeClient(loaded=[("big:4b", int(2.5 * GB), 0)])  # the 4B on the CPU: the 2B isn't pulled
+    g = Governor(client, lambda: LLM, vram=lambda: vram[0], clock=Clock(), resolve=stored_only("big:4b"))
+    assert g.choose() == Choice("big:4b", "cpu", "small:2b isn't pulled")
+    vram[0] = 6.0
+    assert g.gpu_room()
+
+
+def test_no_room_for_a_gpu_model_that_isnt_pulled():
+    vram = [0.5]
+    client = FakeClient(loaded=[("small:2b", int(1.9 * GB), 0)])
+    g = Governor(client, lambda: LLM, vram=lambda: vram[0], clock=Clock(), resolve=stored_only("small:2b"))
+    assert g.choose().model == "small:2b"
+    vram[0] = 6.0
+    assert not g.gpu_room()

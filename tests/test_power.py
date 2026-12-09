@@ -59,8 +59,13 @@ class Fakes:
         self.calls.append("check")
 
     # governor
+    current = None
+
     def squeeze(self):
         self.calls.append("squeeze")
+
+    def gpu_room(self):  # the VRAM watch's moves: tests/test_upkeep_move.py
+        return False
 
     # tier1
     def keep_warm(self, *, only_if_resident=False):
