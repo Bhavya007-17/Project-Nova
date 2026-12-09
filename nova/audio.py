@@ -26,7 +26,7 @@ _log = logging.getLogger(__name__)
 SAMPLE_RATE = 16_000
 BLOCK = 512  # samples per callback (32 ms)
 STALL_S = 1.5  # no audio for this long while open = the device went away
-POLL_DEFAULT_S = 2.0  # how often to check whether the Windows default input changed
+POLL_DEFAULT_S = 2.0  # how often to check whether the Windows default input changed (or a missing mic is back)
 
 
 LEVEL_FLOOR_DB = -60.0  # the island's waveform: this quiet = flat...
@@ -136,6 +136,18 @@ _winmm.waveInMessage.argtypes = [wintypes.HANDLE, wintypes.UINT, ctypes.c_void_p
 _winmm.waveInMessage.restype = wintypes.UINT
 _winmm.waveInGetDevCapsW.argtypes = [ctypes.c_size_t, ctypes.POINTER(_WAVEINCAPSW), wintypes.UINT]
 _winmm.waveInGetDevCapsW.restype = wintypes.UINT
+_winmm.waveInGetNumDevs.argtypes = []
+_winmm.waveInGetNumDevs.restype = wintypes.UINT
+
+
+def input_names() -> list[str]:
+    """MME names (max 31 chars) of the inputs Windows has now. Unlike PortAudio's list, current without a restart."""
+    names = []
+    for device in range(_winmm.waveInGetNumDevs()):
+        caps = _WAVEINCAPSW()
+        if not _winmm.waveInGetDevCapsW(device, ctypes.byref(caps), ctypes.sizeof(caps)):
+            names.append(caps.szPname)
+    return names
 
 
 def preferred_input_name() -> str | None:
@@ -186,6 +198,8 @@ class Mic:
         self._preferred: str | None = None
         self._next_poll = 0.0
         self._refresh = False
+        self.fallback = False  # the named mic wasn't found: the Windows default stands in until it is back (fix F2)
+        self._listed = False  # on the fallback: Windows lists the named mic (only a change to listed reopens)
         self.overflows = 0
 
     @property
@@ -244,13 +258,28 @@ class Mic:
         if now - last > STALL_S:
             self._refresh = True
             return "the mic stopped sending audio"
-        if self.setting.casefold() == "default" and now >= self._next_poll:
-            self._next_poll = now + POLL_DEFAULT_S
-            preferred = preferred_input_name()
-            if preferred is not None and self._preferred is not None and preferred != self._preferred:
+        if now < self._next_poll:
+            return None
+        self._next_poll = now + POLL_DEFAULT_S
+        on_default = self.setting.casefold() == "default" or self.fallback
+        if self.fallback:
+            listed, was = self._wanted_listed(), self._listed
+            self._listed = listed
+            if listed and not was:  # it appeared: reopen once (if PortAudio still can't see it, no retry loop)
+                self._refresh = True
+                return f"{self.setting} is back"
+        preferred = preferred_input_name()
+        if preferred is not None and self._preferred is not None and preferred != self._preferred:
+            if on_default:
                 self._refresh = True
                 return "the Windows default mic changed"
+            # MME "default" follows the Windows default; a named mic doesn't, and stays (SPEC §4).
+            _log.info("the Windows default mic is now %s; staying on %s", preferred, self.name)
+            self._preferred = preferred
         return None
+
+    def _wanted_listed(self) -> bool:
+        return mme_match(self.setting, dict(enumerate(input_names())), ()) is not None
 
     def _callback(self, indata, frames, time_info, status) -> None:  # PortAudio thread: copy only
         self._ring.write_bytes(indata, time.perf_counter())  # wakes the worker when it wants more
@@ -270,12 +299,15 @@ class Mic:
             self._refresh = True
             raise MicError("no microphone found")
         self._preferred = preferred_input_name()
+        self.fallback = False
         if self.setting.casefold() != "default":
             index = mme_match(self.setting, inputs, full)
             if index is not None:
                 return index, full_name(inputs[index], full)
             _log.warning("no mic matches %r; using the Windows default", self.setting)
             self._refresh = True  # look again after the next restart of the device list
+            self.fallback = True  # check() watches for it to come back
+            self._listed = self._wanted_listed()
         mapper = next((i for i, name in inputs.items() if "sound mapper" in name.casefold()), None)
         if mapper is None:
             mapper = int(apis[mme]["default_input_device"])

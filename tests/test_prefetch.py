@@ -92,3 +92,12 @@ def test_it_remembers_only_recent_utterances():
     assert len(spawn.started) == 40
     assert prefetcher.heard(39, "click it") is False
     assert len(prefetcher._seen) <= 16  # bounded: a long session doesn't grow it
+
+
+def test_never_for_speech_nobody_addressed():
+    """Fix F2: a video saying "show me" must not cost a UIA walk; the name or a key makes it his."""
+    prefetcher, spawn, _ = make()
+    assert prefetcher.heard(1, "show me", claimed=False) is False
+    assert spawn.started == []
+    assert prefetcher.heard(1, "nova show me", claimed=True) is True  # the name came: now it may
+    assert len(spawn.started) == 1

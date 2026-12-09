@@ -327,6 +327,37 @@ def test_follow_up_window_lasts_8_seconds():
     assert run.has(Ignored)[0].decision.via == "needs-name"
 
 
+# --- who is listening for him (fix F2): speech nobody addressed gets no decodes past the name window ------------
+
+
+def test_idle_expects_nothing():
+    assert not outputs(Machine()).expecting
+
+
+def test_a_held_key_expects_speech():
+    run = Run()(Press("copilot", 1.0))
+    assert outputs(run.m).expecting
+
+
+def test_working_and_the_follow_up_window_expect_speech_until_it_closes():
+    run = Run()(heard(1, "open spotify", 1.0))
+    assert run.state in (State.THINKING, State.ACTING) and outputs(run.m).expecting  # a plain command runs next
+    run(Done(True, 1.2))
+    assert run.state is State.DONE and outputs(run.m).expecting  # the 8 s follow-up window
+    run(Tick(1.2 + FOLLOW_UP_S + 0.1))
+    assert not outputs(run.m).expecting
+
+
+def test_a_talk_session_and_dictation_expect_speech():
+    run = Run()(Press("copilot", 1.0), Release("copilot", 1.1, 0.1, hold=False))
+    assert run.m.talk is not None and outputs(run.m).expecting
+
+
+def test_off_expects_nothing():
+    run = Run()(Press("copilot", 1.0), Power(False, 1.5))
+    assert not outputs(run.m).expecting
+
+
 # --- never drop him: what passes the gate while Nova is busy runs next (SPEC §5) ---------------------------
 
 

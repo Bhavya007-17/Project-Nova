@@ -53,6 +53,7 @@ class MicChanged:
     open: bool
     device: str
     why: str
+    fallback: str = ""  # open on the Windows default because this configured mic wasn't found (fix F2)
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,7 @@ class PartialTranscript:
     utterance: int
     text: str
     windowed: bool = False  # only the last few seconds were decoded (show "…" in front)
+    claimed: bool = True  # fix F2: a key, a session, the follow-up window... or the name: this may be for Nova
 
 
 @dataclass(frozen=True)

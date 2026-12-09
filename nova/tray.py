@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from . import paths
 from .bus import Bus
 from .config import ConfigError, ConfigStore
-from .events import AlwaysListeningChanged, BrainStatus, ConfigChanged, ConfigInvalid, PowerChanged
+from .events import AlwaysListeningChanged, BrainStatus, ConfigChanged, ConfigInvalid, MicChanged, PowerChanged
 
 _log = logging.getLogger(__name__)
 
@@ -64,10 +64,23 @@ def _open_in_background(path: Path) -> None:
     threading.Thread(target=work, name="nova-open", daemon=True).start()
 
 
-def tooltip(on: bool, brain: BrainStatus | None) -> str:
-    """The tray icon's tooltip: on/off, then the brain's line (fix F1) once there is one."""
-    head = f"Nova - {'on' if on else 'off'}"
-    return f"{head}\n{brain.line}" if brain is not None else head
+def tooltip(on: bool, brain: BrainStatus | None, mic: str = "") -> str:
+    """The tray icon's tooltip: on/off, the mic in use (fix F2), then the brain's line (fix F1) once there is one."""
+    lines = [f"Nova - {'on' if on else 'off'}", mic, brain.line if brain is not None else ""]
+    return "\n".join(line for line in lines if line)
+
+
+def _short(text: str, limit: int = 40) -> str:
+    text = text.split(" (")[0].strip() or text  # "Microphone Array (Intel® Smart Sound ...)" -> "Microphone Array"
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def mic_line(event: MicChanged) -> str:
+    """The tooltip's mic line, short: Windows cuts tray tips at 127 characters."""
+    if not event.open:
+        return f"Mic: closed ({_short(event.why)})"
+    missing = f" ({_short(event.fallback, 24)} not found)" if event.fallback else ""
+    return f"Mic: {_short(event.device)}{missing}"
 
 
 class _Bridge(QObject):
@@ -103,12 +116,14 @@ _console_handler = None  # stays registered with Windows for the life of the pro
 
 class Tray(QObject):
     def __init__(self, app: QApplication, bus: Bus, store: ConfigStore,
-                 brain: Callable[[], BrainStatus | None] = lambda: None) -> None:
-        """``brain``: the brain's status as last published (it may have been before the tray subscribed)."""
+                 brain: Callable[[], BrainStatus | None] = lambda: None,
+                 mic: Callable[[], MicChanged | None] = lambda: None) -> None:
+        """``brain`` / ``mic``: the last published status (it may have been before the tray subscribed)."""
         super().__init__()
         self._bus = bus
         self._store = store
         self._brain: BrainStatus | None = None
+        self._mic = ""  # the tooltip's mic line (fix F2)
         self._icons = {True: make_icon(True), False: make_icon(False)}
         self._config_broken = False
 
@@ -141,10 +156,11 @@ class Tray(QObject):
             bus.subscribe(ConfigChanged, self._bridge.event.emit),
             bus.subscribe(ConfigInvalid, self._bridge.event.emit),
             bus.subscribe(BrainStatus, self._bridge.event.emit),
+            bus.subscribe(MicChanged, self._bridge.event.emit),
         ]
-        known = brain()
-        if known is not None:
-            self._on_event(known)
+        for known in (mic(), brain()):
+            if known is not None:
+                self._on_event(known)
         self._icon.show()
         if store.error:  # a broken file at startup was reported before we subscribed
             self._on_event(ConfigInvalid(str(store.path), store.error, using_defaults=not store.loaded_once))
@@ -156,7 +172,7 @@ class Tray(QObject):
 
     def _set_power(self, on: bool) -> None:
         self._icon.setIcon(self._icons[on])
-        self._icon.setToolTip(tooltip(on, self._brain))
+        self._icon.setToolTip(tooltip(on, self._brain, self._mic))
         self._power.setText(f"Nova is {'on' if on else 'off'}")
         _log.info("power %s", "on" if on else "off")
         self._bus.publish(PowerChanged(on))
@@ -188,7 +204,10 @@ class Tray(QObject):
     def _on_event(self, event: object) -> None:
         if isinstance(event, BrainStatus):
             self._brain = event
-            self._icon.setToolTip(tooltip(self._power.isChecked(), event))
+            self._icon.setToolTip(tooltip(self._power.isChecked(), event, self._mic))
+        elif isinstance(event, MicChanged):
+            self._mic = mic_line(event)
+            self._icon.setToolTip(tooltip(self._power.isChecked(), self._brain, self._mic))
         elif isinstance(event, ConfigInvalid):
             self._config_broken = True
             using = "the default settings until it's fixed" if event.using_defaults else "the last good settings"
@@ -238,7 +257,8 @@ def _start_overlay(bus: Bus):
 
 
 def run_tray(bus: Bus, store: ConfigStore, notices: tuple[tuple[str, str], ...] = (),
-             brain: Callable[[], BrainStatus | None] = lambda: None) -> int:
+             brain: Callable[[], BrainStatus | None] = lambda: None,
+             mic: Callable[[], MicChanged | None] = lambda: None) -> int:
     app = QApplication.instance() or QApplication(["nova"])
     app.setApplicationName("Nova")
     app.setQuitOnLastWindowClosed(False)
@@ -246,7 +266,7 @@ def run_tray(bus: Bus, store: ConfigStore, notices: tuple[tuple[str, str], ...] 
         _log.error("no system tray available")
         return 1
     global _console_handler
-    tray = Tray(app, bus, store, brain)
+    tray = Tray(app, bus, store, brain, mic)
     island = _start_island(bus, tray, store.settings.triggers.always_listening)
     overlay = _start_overlay(bus)
     for title, text in notices:

@@ -11,6 +11,12 @@ memories aren't shared, this file is.
   every LL hook synchronously). Swallow the Win/Alt key-up after a trigger and replay mask-key + key-up from the hook
   thread's message loop instead. Swallowed keys never reach raw input, so the "hook dropped" watchdog counts only
   passed keys.
+- **The hook holds up under speech load, not always at startup (fix F2).** Two 10-min runs of the real app with the
+  STT busy (a talk WAV as the mic) and VK `0xE8` injected every 250 ms (9,600 events): 0 late and 0 reinstalls in the
+  steady minutes, mean 58–80 µs, max 4–16 ms. One run had 1 late event and 2 reinstalls in the first 4 s after start,
+  while the models loaded; the watchdog reinstalled and it stayed clean. His own log: 2 reinstalls in five weeks, both
+  mid-session. A hook in its own process (`keyhost.py`) isn't needed for that; installing the hook after the models
+  load would be the cheap next step if startup misses show up in use.
 - **The island can never take focus** (it's `WS_EX_NOACTIVATE`; `SetForegroundWindow` fails). While it asks
   (confirm / clarify), the hook swallows Enter / 1–4 / Esc. Bringing *other* apps forward works with plain
   `SetForegroundWindow`; `nova/actions/native.activate` still escalates (unassigned VK `0xE8` → retry →
@@ -58,6 +64,19 @@ memories aren't shared, this file is.
   follow-up either (chatter from before the command).
 - **Un-addressed speech is capped at 10 s** (no key, no session): room chatter ran to the 30 s cap 148 times in a
   week, each one a 30 s decode. A key or the name lifts the cap, also mid-utterance.
+- **The name lands early: `W` = 1.25 s (fix F2).** `fixtures/command-set` through the live path: the first partial
+  showing the name came 0.42 / 0.62 / 0.83 s (min / median / max, 14 of 14) after speech start; partials run every
+  0.4 s, so one more look past the latest gives 1.25 s. In the traces 54 % of un-addressed utterances run longer than
+  that. Speech nobody addressed gets partials only up to `W` and a final only if it is ≤ 2.5 s (`audio.short_s`) or
+  the last look at `W` heard the name; the rest is a `skipped` trace record (no text).
+- **MME `default` follows the Windows default; a named mic doesn't.** Windows moves its default input when a USB mic
+  or headset is plugged in (often at the next unlock), so `audio.device: default` moved with it. A named `audio.device` now
+  stays put (the change is only logged). winmm (`waveInGetDevCapsW`) sees a re-plugged mic at once; PortAudio's list
+  only after a restart, and MME names are cut at 31 characters, so the setting is matched as a substring.
+- **What the un-addressed gating saves (fix F2).** The real app on his settings, a 10-min synthesized talk (no name)
+  as the mic, minutes 2–10: decode time 31.5 → 12.6 s per minute (partials 25.3 → 10.2, finals 6.2 → 2.5), process
+  CPU 115 % → 53 % of one core (cycle counts), working set 1,099 → 995 MiB. "Before" is the same build with every
+  utterance claimed (main's decoding).
 - **Replay before changing the gate.** A week of logged decisions (7,050) through the Stage 07a gate: accepted
   314 → 326 (follow-up 9 → 14, name 110 → 116, always-listening 5 → 6), none that ran before is rejected now. The
   throwaway script rebuilds each situation from the logged `via`; counts only, never the text.

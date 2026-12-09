@@ -255,10 +255,11 @@ def test_status_dot_follows_always_listening_like_the_controller():
     view = View(always=True, file_always=True)
     view = reduce(view, AlwaysListeningChanged(False))  # tray toggle
     assert not view.always
-    view = reduce(view, ConfigChanged(Settings()))  # unrelated save (file still says on): the toggle stays
+    on = Settings(triggers=Triggers(always_listening=True))
+    view = reduce(view, ConfigChanged(on))  # unrelated save (file still says on): the toggle stays
     assert not view.always
     off = Settings(triggers=Triggers(always_listening=False))
-    view = feed(view, ConfigChanged(off), ConfigChanged(Settings()))  # the file itself turned it back on
+    view = feed(view, ConfigChanged(off), ConfigChanged(on))  # the file itself turned it back on
     assert view.always and view.file_always
 
 

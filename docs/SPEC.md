@@ -48,11 +48,12 @@ mic → VAD (Silero, CPU) → STT (Parakeet, CPU) → vocab fix-up → trigger g
 The LLM runs outside the process: Ollama as its own service (already installed), or llama.cpp's server as a child process bound to 127.0.0.1 (§7.4). Nova itself opens no TCP listeners. Threads talk through queues and a small event bus; UI updates go through Qt signals.
 
 ## 4. Speech
-- **Capture:** default input, 16 kHz mono float32, 512-sample (32 ms) blocks, shared mode. Closed when Nova is Off or Windows is locked; reopened on unlock. Survives device changes.
+- **Capture:** default input, 16 kHz mono float32, 512-sample (32 ms) blocks, shared mode. Closed when Nova is Off or Windows is locked; reopened on unlock. Survives device changes. `audio.device: default` follows the Windows default input; a named mic stays pinned when Windows moves its default (logged only). If the named mic is missing, the Windows default stands in, a chip beside the island says so once ("<mic> not found: using <device>"), and Nova goes back to the named mic as soon as Windows lists it again. The tray tooltip shows the mic in use (fix F2).
 - **VAD:** Silero VAD ONNX, CPU, 1 thread (`models/silero/silero_vad.onnx`, copied from voicebar). Speech start: p > 0.5 for 2 frames; 300 ms pre-roll.
 - **Endpointing:** 300 ms of silence ends short utterances (< 2.5 s of speech), 700 ms longer ones; key release ends immediately; 30 s cap for keyed commands, 10 s for speech with no key outside a session (dictation is segmented, no cap). In a session the unit is the clause (§5). A learned end-of-turn check (Smart Turn, CPU) is a Stage 11 candidate, to be measured on real session audio.
 - **STT:** Parakeet TDT 0.6B via onnx-asr, int8, CPU, 4 intra-op threads — the int8 export is already in `models/parakeet` (copied from voicebar). Voicebar measured ≈ 180 ms p50 / 460 ms p95 from speech end to text with it. Reference loader: `C:\dev\voicebar\voicebar\stt\parakeet.py`.
 - **Partials:** while he speaks, re-decode the growing buffer every ~400 ms for live words in the island. Display only — partials never execute. A final never waits behind a partial.
+- **Speech nobody addressed (fix F2, `nova/hearing.py`):** with no key held, no session, question or follow-up window open, no command running, no numbers or steady scrolling on screen and always-listening off, speech gets partials only for its first `audio.name_window_s` (1.25 s: the name showed by 0.83 s in the command set) plus one last look that ends exactly there, and a final only if it is short (`audio.short_s`, 2.5 s) or a partial heard the name. Long chatter costs a few partials and no final; the trace keeps a count of skipped finals, never words. Speech that began while Nova expected it, or that a key / session claims mid-sentence, gets every decode.
 - **Vocab fix-up:** after STT, phonetic + fuzzy replacement against `config/vocab.yaml` (CroLabs, HIVE, ROS2, MuJoCo, professor names, course codes…) and catalog names. Strong matches only.
 - **Wake detection is text-based** (on STT output; no extra model). A week of logs (2026-11) held only a handful of misspelled names ("no va", "noba", "noma"); the misses that could be traced were gate logic, so no acoustic wake-word model for now. Not yet checked against a real recording of the name — Stage 07a's command set does that (more than 1 miss in 15 → revisit). If idle CPU in a chatty room is too high, add an acoustic pre-filter — measure first.
 - **Name biasing (optional, measured):** the same Parakeet model through a decoder with hotwords built from the aliases, the catalog and the vocab file, if it cuts app-name errors without costing latency (Stage 07a decides).
@@ -67,7 +68,7 @@ The LLM runs outside the process: Ollama as its own service (already installed),
 - **Eval:** WER on Bhavya's existing recordings (`fixtures/voicebar-recordings/`, expected text in each session's `manifest.json`), normalized for case/punctuation/numbers. The one new recording is Stage 07a's 30-command set (`fixtures/command-set/`, git-ignored), read once, used to measure app-name and wake-name errors.
 
 ## 5. Triggers, listening modes, states
-All triggers are on by default; each can be toggled in settings.
+All triggers but always-listening are on by default; each can be toggled in settings. Always-listening ships off (fix F2): it makes every utterance in the room worth decoding.
 1. **Copilot key** (Windows sends LWin+LShift+F23). A low-level hook swallows it so Copilot doesn't open, and masks LWin so Start doesn't open. Hold > 250 ms = push-to-talk, one command, ends on release. Tap = open a talk session; tap again = close it. Double-tap = locked dictation. Esc = cancel. Verify on this laptop whether a real key-up arrives on release; if not, tap behaviour only, and say so.
 2. **Wake name** "Nova" (configurable, with fuzzy spellings), anywhere in the first three words, fillers before it ignored ("um, Nova, …"). "Nova, open Chrome" acts and opens a talk session; "Nova" alone opens one.
 3. **Always-listening commands** — acts only on command words (gate below).
@@ -93,7 +94,7 @@ All triggers are on by default; each can be toggled in settings.
 **Never drop him.** Speech that passes the gate while Nova is busy is queued, not discarded. The key or the name still interrupts: it cancels what is running, as before. An answer to a Confirm or Clarify counts only from an utterance that began after the question appeared and lasted ≥ 400 ms (speech-to-text invents "yeah" on tiny clips).
 
 **States:** Off · Idle · Listening · Session · Thinking · Acting · Confirm · Clarify · Teaching · Dictating · Passthrough · Done/Error. An explicit, pure, unit-tested state machine; every transition is a bus event that drives the island.
-- Off: mic closed. Idle: VAD only (+ STT on speech segments when the wake name or always-listening is on).
+- Off: mic closed. Idle: VAD only, plus STT on speech segments: all of each one when always-listening is on, otherwise only enough to hear the name (§4).
 - Passthrough (Claude/ChatGPT voice mode active): Nova ignores speech except "Nova…" and the Copilot key.
 
 ## 6. The Island (UI)

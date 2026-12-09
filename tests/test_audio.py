@@ -1,9 +1,12 @@
+import logging
+import threading
 import wave
 
 import numpy as np
 import pytest
 
-from nova.audio import Ring, level_of, mme_match, read_wav
+from nova import audio
+from nova.audio import POLL_DEFAULT_S, Mic, Ring, level_of, mme_match, read_wav
 
 
 def test_ring_reads_back_by_absolute_position():
@@ -91,3 +94,92 @@ def test_level_of_maps_minus_60_to_minus_12_dbfs_onto_0_to_1():
     assert level_of(10 ** -3.6) == pytest.approx(0.5)  # -36 dB
     assert level_of(10 ** -1.2) == pytest.approx(1.0)
     assert level_of(1.0) == 1.0  # clipping: full, not more
+
+
+# --- fix F2: a named mic stays pinned; a missing one is told and comes back -------------------------------------
+
+
+ARRAY, USB = "Microphone Array (Intel Smart", "USB PnP Audio Device"
+
+
+class FakeSd:
+    """sounddevice's MME / WASAPI lists, enough for Mic._resolve."""
+
+    def __init__(self, names):
+        self.names = list(names)
+
+    def query_hostapis(self):
+        return [{"name": "MME", "default_input_device": 0}, {"name": "Windows WASAPI"}]
+
+    def query_devices(self):
+        mme = [{"index": 0, "name": "Microsoft Sound Mapper - Input", "hostapi": 0, "max_input_channels": 2}]
+        mme += [{"index": i + 1, "name": n, "hostapi": 0, "max_input_channels": 2} for i, n in enumerate(self.names)]
+        return mme
+
+
+def open_mic(monkeypatch, setting, names, preferred):
+    monkeypatch.setattr(audio, "preferred_input_name", lambda: preferred["now"])
+    monkeypatch.setattr(audio, "input_names", lambda: list(names))
+    mic = Mic(audio.Ring(), threading.Event(), setting)
+    index, mic.name = mic._resolve(FakeSd(names))
+    mic._stream = object()  # open, as far as check() cares
+    mic._opened_at = mic._next_poll = 0.0
+    return mic, index
+
+
+def poll(mic, at):
+    mic._ring.write(np.zeros(audio.BLOCK, np.float32), at)  # audio keeps flowing: no stall
+    return mic.check(at)
+
+
+def test_a_named_mic_that_is_there_is_used_and_not_a_fallback(monkeypatch):
+    mic, index = open_mic(monkeypatch, "Microphone Array", [ARRAY, USB], {"now": USB})
+    assert index == 1 and not mic.fallback
+
+
+def test_a_named_mic_ignores_a_windows_default_change(monkeypatch, caplog):
+    preferred = {"now": ARRAY}
+    mic, _ = open_mic(monkeypatch, "Microphone Array", [ARRAY, USB], preferred)
+    preferred["now"] = USB  # plugged in; Windows made it the default at the next unlock
+    with caplog.at_level(logging.INFO, logger="nova.audio"):
+        assert poll(mic, POLL_DEFAULT_S + 0.1) is None
+        assert poll(mic, 2 * POLL_DEFAULT_S + 0.2) is None
+    said = [r.getMessage() for r in caplog.records if "default" in r.getMessage()]
+    assert len(said) == 1 and USB in said[0]  # logged, once
+
+
+def test_a_missing_named_mic_falls_back_and_comes_back(monkeypatch):
+    names = [USB]
+    mic, index = open_mic(monkeypatch, "Microphone Array", names, {"now": USB})
+    assert index == 0 and mic.fallback  # the Sound Mapper: the Windows default
+    assert poll(mic, POLL_DEFAULT_S + 0.1) is None
+    names.append(ARRAY)  # it's back (winmm sees it before PortAudio restarts)
+    assert poll(mic, 2 * POLL_DEFAULT_S + 0.2) == "Microphone Array is back"
+    assert mic._refresh  # the reopen restarts PortAudio's device list
+
+
+def test_a_mic_windows_lists_but_portaudio_cannot_open_is_not_retried_in_a_loop(monkeypatch):
+    names = [USB, ARRAY]  # winmm lists it...
+    mic, _ = open_mic(monkeypatch, "Microphone Array", names, {"now": USB})
+    mic._resolve(FakeSd([USB]))  # ...but after the reopen PortAudio still doesn't: on the fallback again
+    assert mic.fallback
+    assert poll(mic, POLL_DEFAULT_S + 0.1) is None  # every reopen drops what he's saying: not every 2 s
+    names.remove(ARRAY)
+    assert poll(mic, 2 * POLL_DEFAULT_S + 0.2) is None
+    names.append(ARRAY)  # unplugged and plugged in again: worth one more try
+    assert poll(mic, 3 * POLL_DEFAULT_S + 0.3) == "Microphone Array is back"
+
+
+def test_on_the_fallback_a_windows_default_change_still_reopens(monkeypatch):
+    preferred = {"now": USB}
+    mic, _ = open_mic(monkeypatch, "Microphone Array", [USB, "Headset"], preferred)
+    preferred["now"] = "Headset"
+    assert poll(mic, POLL_DEFAULT_S + 0.1) == "the Windows default mic changed"
+
+
+def test_default_follows_the_windows_default(monkeypatch):
+    preferred = {"now": ARRAY}
+    mic, _ = open_mic(monkeypatch, "default", [ARRAY, USB], preferred)
+    assert not mic.fallback
+    preferred["now"] = USB
+    assert poll(mic, POLL_DEFAULT_S + 0.1) == "the Windows default mic changed"

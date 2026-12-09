@@ -42,7 +42,7 @@ class ConfigError(ValueError):
 class Triggers:
     copilot_key: bool = True
     wake_name: bool = True
-    always_listening: bool = True
+    always_listening: bool = False  # fix F2: off by default (SPEC §5); room chatter costs little CPU
     chord: bool = True
 
 
@@ -54,6 +54,12 @@ class Ollama:
 @dataclass(frozen=True)
 class Audio:
     device: str = "default"
+    # Fix F2 (nova/hearing.py): speech nobody addressed decodes partials only this far in, and its final only if it
+    # is short. Source (2026-12-09, fixtures/command-set, 143 utterances with the name): the latest partial that
+    # first showed the name ended 0.83 s after speech start, plus one 0.4 s partial interval = 1.25 s; 34 of those
+    # utterances ran longer than 1.25 s, so finals are kept up to 2.5 s ("Nova, open Chrome" never waits on a partial).
+    name_window_s: float = 1.25
+    short_s: float = 2.5
 
 
 @dataclass(frozen=True)
@@ -120,13 +126,15 @@ chord: ctrl+alt+n
 triggers:
   copilot_key: true        # hold = push-to-talk, tap = a talk session
   wake_name: true          # "Nova, ..."
-  always_listening: true   # plain commands like "open Chrome" with no name
+  always_listening: false  # plain commands like "open Chrome" with no name. Off: chatter costs little CPU
   chord: true              # the chord above
 
 # Microphone: "default" follows the Windows default input. Or part of a mic's
 # name to always use that one, e.g. "USB" or "Jabra".
 audio:
   device: default
+  name_window_s: 1.25      # speech nobody addressed: look for "Nova" this long into it...
+  short_s: 2.5             # ...and decode it whole only if it is this short (or the name was there)
 
 # Local LLM runtime. Must be on this laptop.
 ollama:
@@ -303,6 +311,10 @@ def _check(settings: Settings) -> None:
     _check_llm(settings.llm)
     if not 10 <= settings.session.idle_s <= 600:
         raise ConfigError("session.idle_s must be between 10 and 600 seconds")
+    if not 0.4 <= settings.audio.name_window_s <= 5:
+        raise ConfigError("audio.name_window_s must be between 0.4 and 5 seconds")
+    if not 0 <= settings.audio.short_s <= 10:
+        raise ConfigError("audio.short_s must be between 0 and 10 seconds")
 
 
 _DURATION = re.compile(r"-1|0|(\d+h)?(\d+m)?(\d+s)?")

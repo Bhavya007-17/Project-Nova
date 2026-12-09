@@ -97,6 +97,34 @@ def test_copilot_off_passes_everything():
     assert all(not v.swallow and v.event is None for v in verdicts)
 
 
+def _asking(t):
+    t.asking = "confirm"
+
+
+def _reset(t):
+    run(t, [down(VK_LWIN), down(VK_LSHIFT), down(VK_F23), up(VK_F23), up(VK_LSHIFT), up(VK_LWIN)])
+    t.reset(1.0)
+
+
+def _turned_off(t):
+    t.configure(parse_chord("ctrl+alt+n"), False)
+
+
+@pytest.mark.parametrize("before", [_asking, _reset, _turned_off], ids=["while asking", "after reset", "turned off"])
+@pytest.mark.parametrize("ctrl", [False, True], ids=["copilot", "ctrl+copilot"])
+@pytest.mark.parametrize("flags", [0, INJECTED], ids=["typed", "vendor driver"])
+def test_copilot_off_never_swallows_f23_or_masks_win(before, ctrl, flags):
+    """Fix F2: with copilot_key: false the key belongs to Windows (Copilot app, or his own remap) in every state."""
+    t = keys(copilot=before is _turned_off)
+    before(t)
+    held = [VK_LCONTROL] if ctrl else []
+    presses = [down(vk, flags=flags) for vk in [*held, VK_LWIN, VK_LSHIFT, VK_F23]]
+    releases = [up(vk, flags=flags) for vk in [VK_F23, VK_LSHIFT, VK_LWIN, *held]]
+    verdicts = run(t, [*presses, down(VK_F23, 0.5, flags=flags), *releases])
+    assert all(v == PASS for v in verdicts)  # nothing swallowed, no event, no mask replay
+    assert not t.holding
+
+
 def test_injected_copilot_chord_counts_but_novas_own_keys_never_do():
     t = keys()
     f23 = run(t, [down(VK_LWIN, flags=INJECTED), down(VK_LSHIFT, flags=INJECTED), down(VK_F23, flags=INJECTED)])[-1]
