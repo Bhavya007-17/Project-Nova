@@ -376,6 +376,18 @@ def test_idle_inside_a_talk_goes_back_to_listening():
     assert stopped.state == "listening" and stopped.steps == ()
 
 
+def test_a_talk_question_that_goes_leaves_no_question_behind():
+    choices = ("Notepad", "Sticky Notes")
+    view = feed(opened(), go("idle", "thinking"), clause(1, "can you put the notes up"),
+                Asking("clarify", "Open which one?", choices), go("thinking", "clarify"))
+    assert view.state == "clarify" and view.choices == choices
+    for gone in (go("clarify", "idle", "dismissed"), go("clarify", "idle", "no answer")):  # fix F3
+        after = reduce(view, gone)
+        assert after.state == "listening" and after.question == "" and after.choices == () and not after.interactive
+    after = feed(view, go("clarify", "idle", "dismissed"), go("idle", "thinking"), clause(2, "open chrome"))
+    assert after.state == "thinking" and after.question == "" and after.choices == ()
+
+
 def test_each_clause_shows_its_own_faces():
     view = feed(opened(), final(1, "Open Notepad and then create a new note."), talk("paused", "running"))
     assert view.state == "listening" and view.words == "Open Notepad and then create a new note." and view.final
