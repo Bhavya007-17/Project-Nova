@@ -341,10 +341,12 @@ class Brain:
         # Dictation (Stage 07): the same model as Tier 1 cleans it up, through the same governor and loader.
         self._cleaner = Cleaner(self._governor, self._llm, terms,
                                 client=client.sibling,
-                                enabled=lambda: settings().dictation.cleanup, loader=self._tier1.loader)
+                                enabled=lambda: settings().dictation.cleanup, loader=self._tier1.loader,
+                                status=self.status)
         # Rewrite (Stage 07e): the same model again, its own prefix, a fresh client per job so Esc aborts only it.
         # Dictation uses it too: "make that more formal" rewrites the segment just typed.
-        rewriter = Rewriter(self._governor, self._llm, client=client.sibling, loader=self._tier1.loader)
+        rewriter = Rewriter(self._governor, self._llm, client=client.sibling, loader=self._tier1.loader,
+                            status=self.status)
         self._hands.rewriter = rewriter
         self.dictation = Dictation(bus, self._cleaner, Target(catalogs.current, browser),
                                    History(paths.DICTATION_HISTORY), trace=trace, rewriter=rewriter)

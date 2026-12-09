@@ -307,3 +307,61 @@ def test_the_result_never_shows_his_text_in_logs():
 def test_same_text_ignores_spacing_and_line_breaks():
     assert rw.same_text("Hi  there,\r\nBob", "Hi there, Bob")
     assert not rw.same_text("Hi there", "Hi there!")
+
+
+# --- the brain's status (fix F1b): offline answers the note at once ------------------------------------------------
+
+
+class FakeStatus:
+    def __init__(self, offline):
+        self.offline = offline
+        self.gated = 0
+
+    def gate(self):
+        from nova.events import BRAIN_OFFLINE
+
+        self.gated += 1
+        return BRAIN_OFFLINE if self.offline else None
+
+
+def with_status(client, status):
+    return rw.Rewriter(FakeGovernor(), Llm, client=lambda: client, loader=Loader(client), status=status)
+
+
+def test_an_offline_brain_gates_rewrites_and_never_primes():
+    from nova.events import BRAIN_OFFLINE
+
+    client = FakeClient()
+    rewriter = with_status(client, FakeStatus(offline=True))
+    assert rewriter.gate() == BRAIN_OFFLINE
+    rewriter.prime(block=True)
+    assert client.calls == []
+
+
+def test_a_ready_brain_lets_rewrites_through():
+    assert with_status(FakeClient(), FakeStatus(offline=False)).gate() is None
+    assert make(FakeClient()).gate() is None  # no status (tests, tools): nothing to gate on
+
+
+def test_the_hands_say_the_offline_note_before_reading_the_selection():
+    from catalog_fixture import CATALOG
+
+    from nova.actions.hands import WindowsHands
+    from nova.actions.native import ActionError
+    from nova.events import BRAIN_OFFLINE
+
+    class Untouchable:  # the selection is never read and nothing loads
+        def __getattr__(self, name):
+            raise AssertionError(f"rewriter.{name} used while offline")
+
+    class OfflineRewriter(Untouchable):
+        def gate(self):
+            return BRAIN_OFFLINE
+
+    hands = WindowsHands(lambda: CATALOG)
+    hands.rewriter = OfflineRewriter()
+    hands._selection = lambda cap: (_ for _ in ()).throw(AssertionError("selection read while offline"))
+    began = time.perf_counter()
+    with pytest.raises(ActionError, match=BRAIN_OFFLINE):
+        hands.rewrite("more formal", choose=lambda *a: None, stopped=lambda: False)
+    assert time.perf_counter() - began < 0.1

@@ -264,6 +264,9 @@ class WindowsHands:
         rewriter = self.rewriter
         if rewriter is None:
             raise ActionError("Rewriting needs the local model.")
+        note = rewriter.gate()
+        if note:  # no model can run: say so now, before reading his selection (fix F1b)
+            raise ActionError(note)
         native.com_init()
         choice = rewriter.choice()
         rewriter.prime(choice)  # the rewrite prompt goes into the model's cache while the selection is read

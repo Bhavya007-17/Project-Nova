@@ -418,10 +418,13 @@ class FakeRewriteJob:
 
 
 class FakeRewriter:
-    def __init__(self, answers=None, limit=150, gate=None):
-        self.answers, self.max, self.gate = answers or {}, limit, gate
+    def __init__(self, answers=None, limit=150, gate=None, offline=None):
+        self.answers, self.max, self.gate_event, self.offline = answers or {}, limit, gate, offline
         self.started = []
         self.jobs = []
+
+    def gate(self):
+        return self.offline
 
     def choice(self):
         return FakeChoice()
@@ -431,7 +434,7 @@ class FakeRewriter:
 
     def start(self, instruction, text, choice=None):
         self.started.append((instruction, text))
-        job = FakeRewriteJob(self.answers.get(text), self.gate)
+        job = FakeRewriteJob(self.answers.get(text), self.gate_event)
         self.jobs.append(job)
         return job
 
@@ -447,6 +450,18 @@ def test_make_that_more_formal_rewrites_the_segment_just_typed(rig):
     assert r.typed()[-1].ok and r.typed()[-1].note == "Rewrote 7 words"
     r.say("Thanks.", start=4)  # dictation goes on after the rewritten text
     assert r.target.doc == "Hi Sam. We should discuss the budget. Thanks."
+
+
+def test_an_offline_brain_says_its_note_at_once_and_keeps_his_words(rig):
+    from nova.events import BRAIN_OFFLINE
+
+    rewriter = FakeRewriter({"We need to talk about the budget.": "We should discuss the budget."}, offline=BRAIN_OFFLINE)
+    r = rig(rewriter=rewriter)
+    r.on()
+    r.say("We need to talk about the budget.", "Make that more formal.")
+    assert rewriter.started == []
+    assert r.target.doc == "We need to talk about the budget."
+    assert not r.typed()[-1].ok and r.typed()[-1].note == BRAIN_OFFLINE
 
 
 def test_a_rewrite_that_looks_off_keeps_his_words_and_saves_it(rig):

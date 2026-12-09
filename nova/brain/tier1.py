@@ -183,6 +183,11 @@ class Tier1:
         return self._loader
 
     @property
+    def status(self) -> Status | None:
+        """The brain's status (cleanup and rewrite gate on it too)."""
+        return self._status
+
+    @property
     def llm(self) -> Llm:
         return self._settings()
 
