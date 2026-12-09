@@ -7,6 +7,7 @@ import time
 import numpy as np
 import pytest
 
+from nova.audio import SAMPLE_RATE
 from nova.bus import Bus
 from nova.events import FinalTranscript, MicChanged, MicLevel, PartialTranscript, SpeechEnded, SpeechReady, SpeechStarted
 from nova.speech import SpeechWorker
@@ -69,7 +70,7 @@ class FakeStt:
 
 
 class Harness:
-    def __init__(self, stt):
+    def __init__(self, stt, **worker_kw):
         self.bus = Bus()
         self.events = queue.Queue()
         self.bus.subscribe(object, self.events.put)
@@ -80,7 +81,7 @@ class Harness:
             self.sources.append(source)
             return source
 
-        self.worker = SpeechWorker(self.bus, load_stt=lambda: stt, load_vad=FakeVad, source=make_source)
+        self.worker = SpeechWorker(self.bus, load_stt=lambda: stt, load_vad=FakeVad, source=make_source, **worker_kw)
         self.worker.start()
         assert isinstance(self.next(SpeechReady), SpeechReady)
         assert self.next(MicChanged).open
@@ -113,8 +114,8 @@ class Harness:
 def make():
     made = []
 
-    def factory(stt):
-        harness = Harness(stt)
+    def factory(stt, **worker_kw):
+        harness = Harness(stt, **worker_kw)
         made.append(harness)
         return harness
 
@@ -377,3 +378,118 @@ def test_decodes_count_utterances_and_both_lanes(make):
     assert decodes.partials >= 1 and decodes.finals >= 1
     assert decodes.partial_s >= 0.0 and decodes.final_s >= 0.0
     assert decodes.skipped == 0
+
+
+# --- fix F2: speech nobody addressed decodes only while the name can still come ---------------------------------
+
+WINDOW_SAMPLES = int(1.25 * SAMPLE_RATE)
+PRE_ROLL_BOUND = int(0.5 * SAMPLE_RATE)
+
+
+class NamedStt(FakeStt):
+    """Partials hear the name; finals are plain."""
+
+    def transcribe(self, pcm, *, retry_empty=True):
+        text = super().transcribe(pcm, retry_empty=retry_empty)
+        return "nova open it" if threading.current_thread().name == "nova-stt-partial" else text
+
+
+class FakeTrace:
+    def __init__(self):
+        self.records = []
+
+    def write(self, **record):
+        self.records.append(record)
+
+
+def unaddressed(make, stt, **kw):
+    harness = make(stt, expecting=False, **kw)
+    harness.worker.set_named(lambda text: text.startswith("nova"))
+    return harness
+
+
+def partial_lengths(stt):
+    return [n for lane, n in stt.calls if lane == "nova-stt-partial"]
+
+
+def test_unaddressed_long_speech_gets_no_final_and_no_partials_past_the_window(make):
+    stt, trace = FakeStt(), FakeTrace()
+    harness = unaddressed(make, stt, trace=trace)
+    harness.source.feed(speech_ms=4000, silence_ms=800)
+    assert harness.next(SpeechEnded).reason == "silence"
+    assert not [e for e in harness.collect(0.4) if isinstance(e, FinalTranscript)]
+    assert all(n <= WINDOW_SAMPLES + PRE_ROLL_BOUND for n in partial_lengths(stt))
+    assert not [lane for lane, _ in stt.calls if lane == "nova-stt-final"]
+    decodes = harness.worker.decodes
+    assert decodes.skipped == 1 and decodes.finals == 0
+    (record,) = [r for r in trace.records if r["kind"] == "skipped"]
+    assert record["utterance"] == 1 and record["speech_ms"] >= 3500
+    assert not {"text", "raw_text"} & set(record)  # a count, never what was said
+
+
+def test_the_last_look_reaches_the_window_even_when_partials_were_skipped(make):
+    stt = FakeStt(partial_s=0.3)  # the lane is busy past the window: regular partials can't cover it
+    harness = unaddressed(make, stt)
+    harness.source.feed(speech_ms=4000, silence_ms=800)
+    harness.next(SpeechEnded)
+    harness.collect(1.0)
+    lengths = partial_lengths(stt)
+    assert max(lengths) >= WINDOW_SAMPLES and max(lengths) <= WINDOW_SAMPLES + PRE_ROLL_BOUND
+
+
+def test_unaddressed_short_speech_keeps_its_final(make):
+    harness = unaddressed(make, FakeStt())
+    harness.source.feed(speech_ms=2000, silence_ms=800)
+    assert harness.next(FinalTranscript).text
+    assert harness.worker.decodes.skipped == 0
+
+
+def test_the_name_in_the_window_keeps_a_long_utterance(make):
+    stt = NamedStt()
+    harness = unaddressed(make, stt)
+    harness.source.feed(speech_ms=4000, silence_ms=800)
+    assert harness.next(FinalTranscript).text
+    assert harness.worker.decodes.skipped == 0
+
+
+def test_a_slow_last_look_holds_the_final_until_it_says(make):
+    stt = FakeStt(partial_s=0.4)  # speech ends before the last look is back
+    harness = unaddressed(make, stt)
+    harness.source.feed(speech_ms=3000, silence_ms=800)
+    harness.next(SpeechEnded)
+    assert not [e for e in harness.collect(1.5) if isinstance(e, FinalTranscript)]
+    assert harness.worker.decodes.skipped == 1
+
+
+def test_a_slow_last_look_that_hears_the_name_releases_the_final(make):
+    harness = unaddressed(make, NamedStt(partial_s=0.4))
+    harness.source.feed(speech_ms=3000, silence_ms=800)
+    harness.next(SpeechEnded)
+    assert harness.next(FinalTranscript, timeout=2.0).text
+    assert harness.worker.decodes.skipped == 0
+
+
+def test_expecting_speech_mid_utterance_claims_it(make):
+    stt = FakeStt()
+    harness = unaddressed(make, stt)
+    harness.source.feed(speech_ms=2000)
+    harness.next(SpeechStarted)
+    time.sleep(0.2)
+    harness.worker.set_expecting(True)  # a key went down, or the follow-up window opened
+    harness.source.feed(speech_ms=2000, silence_ms=800)
+    assert harness.next(FinalTranscript).text
+    assert max(partial_lengths(stt)) > WINDOW_SAMPLES + PRE_ROLL_BOUND  # partials came back too
+
+
+def test_speech_that_began_while_expected_keeps_its_final(make):
+    """The follow-up window shut a beat after he started: the gate judges by when he began, so does speech."""
+    harness = make(FakeStt())
+    harness.worker.set_expecting(False)
+    harness.source.feed(speech_ms=4000, silence_ms=800)  # back-dated: it began before the window shut
+    assert harness.next(FinalTranscript).text
+
+
+def test_by_default_everything_is_expected(make):
+    harness = make(FakeStt())
+    harness.source.feed(speech_ms=4000, silence_ms=800)
+    assert harness.next(FinalTranscript).text

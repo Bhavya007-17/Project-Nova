@@ -13,13 +13,15 @@ chord: ctrl+alt+n
 triggers:
   copilot_key: true        # hold = push-to-talk, tap = a talk session
   wake_name: true          # "Nova, ..."
-  always_listening: true   # plain commands like "open Chrome" with no name
+  always_listening: false  # plain commands like "open Chrome" with no name. Off: chatter costs little CPU
   chord: true              # the chord above
 
 # Microphone: "default" follows the Windows default input. Or part of a mic's
 # name to always use that one, e.g. "USB" or "Jabra".
 audio:
   device: default
+  name_window_s: 1.25      # speech nobody addressed: look for "Nova" this long into it...
+  short_s: 2.5             # ...and decode it whole only if it is this short (or the name was there)
 
 # Local LLM runtime. Must be on this laptop.
 ollama:

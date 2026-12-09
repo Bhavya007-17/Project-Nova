@@ -28,9 +28,10 @@ def test_defaults_follow_spec():
     assert (s.triggers.copilot_key, s.triggers.wake_name, s.triggers.always_listening, s.triggers.chord) == (
         True,
         True,
-        True,
+        False,  # fix F2: chatter nobody addressed costs CPU, so plain commands with no name are opt-in
         True,
     )
+    assert (s.audio.name_window_s, s.audio.short_s) == (1.25, 2.5)
     assert s.ollama.url == "http://127.0.0.1:11434"
     assert s.logs.transcripts is True
 
@@ -348,9 +349,9 @@ def test_bad_wake_spellings(text, message):
 
 def test_with_value_changes_only_that_value_and_keeps_comments():
     text = DEFAULT_YAML
-    changed = with_value(text, "triggers.always_listening", False)
-    assert load_text(changed).triggers.always_listening is False
-    assert changed.replace("always_listening: false", "always_listening: true") == text
+    changed = with_value(text, "triggers.always_listening", True)
+    assert load_text(changed).triggers.always_listening is True
+    assert changed.replace("always_listening: true", "always_listening: false") == text
     assert "# plain commands like" in changed
 
 

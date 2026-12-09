@@ -40,6 +40,7 @@ from .events import (
     SpeechStarted,
 )
 from .health import Decodes
+from .hearing import FinalVerdict, final_verdict, wants_partial
 from .log import TraceLog
 from .stt.base import Transcriber
 from .vad import DICTATION_RULES, FRAME, TALK_RULES, EndpointRules, Endpointer, EnergyGate, Silero, unaddressed
@@ -54,6 +55,7 @@ RETRY_S = (1.0, 2.0, 5.0, 10.0)  # reopen back-off after a failed open
 SILENT_MIC_S = 3.0  # only digital zeros this long after opening: say so
 IDLE_BATCH = 6  # nobody talking: wake for every 6th block (~192 ms); while talking: every block
 CANDIDATE_SAMPLES = int(0.3 * SAMPLE_RATE)  # dictating: a pause this long may end the segment (PauseCandidate)
+EXPECT_SLOP_S = 0.3  # speech that began this soon after Nova stopped expecting it still counts as expected (thread lag)
 
 assert BLOCK == FRAME  # one mic block = one VAD frame
 
@@ -116,6 +118,11 @@ class _Talk:
     shown_text: str = ""
     next_partial: int = 0
     extra: dict = field(default_factory=dict)
+    # Fix F2 (hearing.py): may this speech be for Nova, and how far have partials looked for the name?
+    speech_start: int = 0  # sample of the first speech frame
+    claimed: bool = True  # a key, a session, the follow-up window... or the name: every decode
+    heard: int = 0  # samples after speech_start that a decoded partial covered
+    looked: bool = False  # the last look at the name window is queued
 
 
 class _Lane:
@@ -202,6 +209,9 @@ class SpeechWorker:
         device: str = "default",
         rules: EndpointRules | None = None,
         source: Callable[[Ring, threading.Event], Source] | None = None,
+        name_window_s: float = 1.25,
+        short_s: float = 2.5,
+        expecting: bool = True,
     ) -> None:
         self._bus = bus
         self._load_stt = load_stt
@@ -234,6 +244,13 @@ class SpeechWorker:
         self._attentive = False
         self._dictating = False  # requested (any thread)
         self._talking = False  # a talk session listens (any thread)
+        # Fix F2: is anyone expecting speech (Triggers pushes it), and does a partial start with the name? With
+        # nothing pushed (`nova listen`, the bench) everything is expected, as before.
+        self._expecting = expecting
+        self._unexpected_at = float("-inf")  # when expecting last went off (perf_counter)
+        self._named: Callable[[str], bool] | None = None
+        self._window_s = name_window_s
+        self._short_s = short_s
         self._dictation_rules = False  # in effect (worker thread)
         self._idle = True
         self._stopping = threading.Event()
@@ -309,6 +326,22 @@ class SpeechWorker:
         """A talk session: pieces of speech end on the talk endpoint (``vad.TALK_RULES``) so clauses act sooner."""
         self._talking = bool(on)
         self._wake.set()
+
+    def set_expecting(self, on: bool) -> None:
+        """May speech now be for Nova without the name (a key, a session, the follow-up window, a command running,
+        always-listening...)? If not, speech gets partials only while the name can still come and a final only if
+        short (hearing.py). Speech already claimed stays claimed."""
+        if not on and self._expecting:
+            self._unexpected_at = time.perf_counter()
+        self._expecting = bool(on)
+        self._wake.set()
+
+    def set_named(self, named: Callable[[str], bool]) -> None:
+        """Does a partial start with the wake name? (Called on the speech thread with corrected text.)"""
+        self._named = named
+
+    def set_hearing(self, name_window_s: float, short_s: float) -> None:
+        self._window_s, self._short_s = name_window_s, short_s
 
     @property
     def idle(self) -> bool:
@@ -529,7 +562,10 @@ class SpeechWorker:
         if isinstance(event, SpeechStarted):
             utt = self._ep.active
             assert utt is not None
-            self._talks[event.utterance] = _Talk(event, next_partial=utt.speech_start + PARTIAL_EVERY)
+            # Judged by when he began, like the gate: speech that began before expecting went off still counts.
+            claimed = self._claimed_now() or event.at <= self._unexpected_at + EXPECT_SLOP_S
+            self._talks[event.utterance] = _Talk(event, next_partial=utt.speech_start + PARTIAL_EVERY,
+                                                 speech_start=utt.speech_start, claimed=claimed)
             self._utterances += 1
             self._bus.publish(event)
             return
@@ -539,6 +575,14 @@ class SpeechWorker:
             for key in stale:
                 del self._finals[key]
             self._talks.pop(event.utterance, None)
+            return
+        talk = self._talks.get(event.utterance)
+        if talk is not None and (event.reason == "key" or self._claimed_now()):
+            talk.claimed = True
+        if talk is not None and self._verdict(talk, event.speech_end) is FinalVerdict.DROP:
+            for other in stale:
+                del self._finals[other]
+            self._skip(event, talk)
             return
         key = (event.utterance, event.start, event.end)
         final = self._finals.get(key)
@@ -557,33 +601,60 @@ class SpeechWorker:
             self._final_lane.put(_Job("final", *key, pcm=event.pcm), self._wanted)
         final.endpoint_at = time.perf_counter()
         if final.result is not None:
-            self._emit_final(final)
+            self._finish(final)
+
+    def _claimed_now(self) -> bool:
+        return self._expecting or self._held or self._attentive or self._dictating or self._talking
+
+    def _verdict(self, talk: _Talk, speech_end: int) -> FinalVerdict:
+        return final_verdict(claimed=talk.claimed, speech_s=(speech_end - talk.speech_start) / SAMPLE_RATE,
+                             heard_s=talk.heard / SAMPLE_RATE, window_s=self._window_s, short_s=self._short_s)
 
     def _schedule(self) -> None:
         utt = self._ep.active
         if utt is None:
             return
+        talk = self._talks.get(utt.id)
+        if talk is not None and not talk.claimed:
+            if self._claimed_now():
+                talk.claimed = True  # a key went down mid-sentence, a session opened...
+            else:
+                self._last_look(utt, talk)
         pause = self._ep.final_range()
         if pause is not None:
             key = (utt.id, *pause)
             if key not in self._finals:
                 for other in [k for k, f in self._finals.items() if k[0] == utt.id and f.ended is None]:
                     del self._finals[other]
+                if talk is not None and self._verdict(talk, utt.speech_end) is not FinalVerdict.KEEP:
+                    return  # long, and nobody addressed it (yet): no early decode, the endpoint decides
                 self._finals[key] = _Final(key)
                 assert self._final_lane is not None
                 self._final_lane.put(_Job("final", *key, pcm=self._ep.audio(*pause)), self._wanted)
             self._candidate(self._finals[key])
             return  # nothing new to show during a pause
-        talk = self._talks.get(utt.id)
         lane = self._partial_lane
         # Partials only while words are coming: in a pause a new one would just compete with the early final.
         if talk is None or lane is None or utt.silence > 0 or utt.end < talk.next_partial or lane.busy():
+            return
+        if not wants_partial(claimed=talk.claimed, end_s=(utt.end - talk.speech_start) / SAMPLE_RATE,
+                             heard_s=talk.heard / SAMPLE_RATE, window_s=self._window_s):
             return
         start, windowed = utt.start, False
         if utt.end - utt.start > PARTIAL_WINDOW:
             start, windowed = self._quiet_cut(utt.end - PARTIAL_WINDOW), True
         if lane.offer(_Job("partial", utt.id, start, utt.end, self._ep.audio(start, utt.end), windowed)):
             talk.next_partial = utt.end + PARTIAL_EVERY
+
+    def _last_look(self, utt, talk: _Talk) -> None:
+        """Speech nobody addressed reached the end of the name window: decode exactly up to it, queued (a busy lane
+        must not skip it), so the final's verdict never depends on which partial happened to run."""
+        window = int(self._window_s * SAMPLE_RATE)
+        end = talk.speech_start + window
+        if talk.looked or talk.heard >= window or utt.end < end or self._partial_lane is None:
+            return
+        talk.looked = True
+        self._partial_lane.put(_Job("partial", utt.id, utt.start, end, self._ep.audio(utt.start, end)), _keep)
 
     def _wanted(self, job: _Job) -> bool:
         """Still worth decoding: a real final, or the early decode of the current pause."""
@@ -610,17 +681,59 @@ class SpeechWorker:
             result = self._results.popleft()
             job = result.job
             if job.kind == "partial":
-                self._show(job, result.text)
+                text = self._fixed(result.text)
+                self._looked_at(job, text)
+                self._show(job, text)
                 continue
             final = self._finals.get(job.key)
             if final is None:
                 continue  # speech resumed after that pause; a newer decode replaced it
             final.result = result
             if final.ended is not None:
-                self._emit_final(final)
+                self._finish(final)
             else:
-                self._show(job, result.text)  # an early decode in a pause: refresh the live words
+                self._show(job, self._fixed(result.text))  # an early decode in a pause: refresh the live words
                 self._candidate(final)
+
+    def _fixed(self, text: str) -> str:
+        return self._vocab.current().correct(text).text if self._vocab is not None and text else text
+
+    def _looked_at(self, job: _Job, text: str) -> None:
+        """A partial came back: the name window is covered this far, and the name may be in it."""
+        talk = self._talks.get(job.utterance)
+        if talk is None or job.windowed:
+            return
+        talk.heard = max(talk.heard, job.end - talk.speech_start)
+        if not talk.claimed and text and self._named is not None and self._named(text):
+            talk.claimed = True
+        for final in [f for k, f in self._finals.items() if k[0] == job.utterance]:
+            if final.ended is not None and final.result is not None:
+                self._finish(final)  # a final held for this look
+
+    def _finish(self, final: _Final) -> None:
+        """The utterance ended and its final is decoded: hand it on, drop it, or hold it for the last look."""
+        ended = final.ended
+        assert ended is not None
+        talk = self._talks.get(ended.utterance)
+        verdict = FinalVerdict.KEEP if talk is None else self._verdict(talk, ended.speech_end)
+        if verdict is FinalVerdict.KEEP:
+            self._emit_final(final)
+        elif verdict is FinalVerdict.DROP:
+            self._finals.pop(final.key, None)
+            self._skip(ended, talk)
+
+    def _skip(self, ended: SpeechEnded, talk: _Talk | None) -> None:
+        """Nobody addressed it, it was long and the name window had no name: no final (fix F2). The trace gets a
+        count, never words."""
+        self._talks.pop(ended.utterance, None)
+        self._skipped += 1
+        if self._trace is None:
+            return
+        speech_ms = (ended.speech_end - talk.speech_start) * 1000 / SAMPLE_RATE if talk else None
+        self._trace.write(kind="skipped", utterance=ended.utterance, reason=ended.reason,
+                          speech_end=_wall(ended.speech_end_at),
+                          speech_ms=round(speech_ms) if speech_ms is not None else None,
+                          partials=talk.partials if talk else 0)
 
     def _candidate(self, final: _Final) -> None:
         """Dictating and the pause is long enough: say what this segment will be if he stays quiet."""
@@ -640,8 +753,6 @@ class SpeechWorker:
         talk = self._talks.get(job.utterance)
         if utt is None or utt.id != job.utterance or talk is None or job.end <= talk.shown_end:
             return
-        if self._vocab is not None:
-            text = self._vocab.current().correct(text).text
         talk.shown_end = job.end
         if text and text != talk.shown_text:
             talk.shown_text = text
@@ -695,6 +806,10 @@ class SpeechWorker:
         self._trace.write(**record)
 
 
+def _keep(_job: _Job) -> bool:
+    return True
+
+
 def standard_worker(
     bus: Bus,
     *,
@@ -702,6 +817,8 @@ def standard_worker(
     trace: TraceLog | None,
     device: str = "default",
     source: Callable[[Ring, threading.Event], Source] | None = None,
+    name_window_s: float = 1.25,
+    short_s: float = 2.5,
 ) -> SpeechWorker:
     """The worker with Nova's own models (Parakeet + Silero from models/)."""
 
@@ -718,4 +835,6 @@ def standard_worker(
         trace=trace,
         device=device,
         source=source,
+        name_window_s=name_window_s,
+        short_s=short_s,
     )

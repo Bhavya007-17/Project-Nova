@@ -82,10 +82,13 @@ def run() -> int:
     trace = TraceLog(paths.LOGS, transcripts=store.settings.logs.transcripts)
     # Ears (Stage 01): models load on the speech thread, so the tray shows up at once.
     vocab = VocabFile(paths.VOCAB)
-    speech = standard_worker(bus, vocab=vocab, trace=trace, device=store.settings.audio.device)
+    audio = store.settings.audio
+    speech = standard_worker(bus, vocab=vocab, trace=trace, device=audio.device,
+                             name_window_s=audio.name_window_s, short_s=audio.short_s)
 
     def on_config(event: ConfigChanged) -> None:
         speech.set_device(event.settings.audio.device)
+        speech.set_hearing(event.settings.audio.name_window_s, event.settings.audio.short_s)
         trace.transcripts = event.settings.logs.transcripts
 
     unsubscribe = [

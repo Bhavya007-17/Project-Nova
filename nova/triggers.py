@@ -72,6 +72,7 @@ from .state import (
     Heard,
     Ignored,
     Machine,
+    Outputs,
     PassthroughEnded,
     Power,
     Preload,
@@ -107,6 +108,8 @@ class SpeechControl(Protocol):
     def set_attentive(self, on: bool) -> None: ...
     def set_dictating(self, on: bool) -> None: ...
     def set_talking(self, on: bool) -> None: ...
+    def set_expecting(self, on: bool) -> None: ...
+    def set_named(self, named: Callable[[str], bool]) -> None: ...
 
 
 class Detector(Protocol):
@@ -168,6 +171,7 @@ class Triggers:
         self._always = settings.triggers.always_listening
         self._marks_up = False  # numbers / a grid are on screen (Esc hides them first)
         self._scrolling = False  # steady scrolling runs (a bare "stop" reaches it)
+        self._expecting: bool | None = None  # last pushed to speech (fix F2); None = not yet
         self._task = ""  # a task runs in this mode: its steers reach it (gate.steers)
         self._wake = WakeName.of(settings.wake_name)
         self._apply_settings(settings, first=True)
@@ -186,7 +190,22 @@ class Triggers:
     # --- any thread ------------------------------------------------------------------------------
 
     def start(self) -> None:
+        # Fix F2: speech decodes un-addressed chatter only until the name could have come; it checks the name itself
+        # with the same rule as the gate, so a partial that shows it never waits for a trip through this thread.
+        self._speech.set_named(self._named)
+        self._push_expecting(outputs(self._machine))
         self._thread.start()
+
+    def _named(self, text: str) -> bool:
+        """Speech thread: does this partial start with the wake name (SPEC §5)?"""
+        wake = self._wake
+        return wake.enabled and strip_wake(text, wake) is not None
+
+    def _push_expecting(self, after: Outputs) -> None:
+        expecting = after.expecting or self._always or self._marks_up or self._scrolling
+        if expecting != self._expecting:
+            self._expecting = expecting
+            self._speech.set_expecting(expecting)
 
     def close(self, timeout: float = 3.0) -> None:
         for unsubscribe in self._unsubscribe:
@@ -425,6 +444,7 @@ class Triggers:
             self._keys.esc_armed = after.esc
         if self._keys is not None and after.asking != before.asking:
             self._keys.asking = after.asking
+        self._push_expecting(after)  # also after always-listening / numbers / scrolling changed (a Tick follows each)
 
     def _effect(self, effect: object, now: float) -> None:
         bus = self._bus

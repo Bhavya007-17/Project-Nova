@@ -381,6 +381,7 @@ class Outputs:
     asking: str | None = None  # confirm | clarify: the hook reads Enter / 1-4 as answers
     dictating: bool = False  # segment speech on dictation pauses (SPEC §11), not command endpoints
     talking: bool = False  # a talk session listens: end pieces of speech on the talk endpoint
+    expecting: bool = False  # speech now may be for Nova without the name (fix F2): it gets every decode
 
 
 def outputs(m: Machine) -> Outputs:
@@ -391,7 +392,13 @@ def outputs(m: Machine) -> Outputs:
     dictating = m.state is State.DICTATING
     attentive = m.state in (State.LISTENING, State.DICTATING) or talk is not None
     esc = m.state in _ESC or talk is not None  # Esc closes a talk (SPEC §5)
-    return Outputs(held, attentive, esc, asking, dictating, talk is not None and not dictating)
+    # A key, a session, dictation, a question, teaching, the follow-up window (cleared by the tick that ends it) or a
+    # command running (what he says now is a follow-up): speech may count without the name, so it gets every decode
+    # (fix F2). Triggers adds always-listening and numbers / steady scrolling on screen.
+    expecting = m.state is not State.OFF and (
+        held or attentive or dictating or asking is not None or m.state is State.TEACHING
+        or bool(m.follow_up_until) or _working(m))
+    return Outputs(held, attentive, esc, asking, dictating, talk is not None and not dictating, expecting)
 
 
 def _finishing(m: Machine) -> bool:

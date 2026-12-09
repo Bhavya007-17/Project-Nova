@@ -38,6 +38,14 @@ from nova.triggers import Triggers, stub_brain
 class FakeSpeech:
     def __init__(self):
         self.calls = queue.Queue()
+        self.expecting = []  # fix F2 pushes, kept apart from ``calls`` (tests compare those exactly)
+        self.named = None
+
+    def set_expecting(self, on):
+        self.expecting.append(on)
+
+    def set_named(self, named):
+        self.named = named
 
     def end_now(self):
         self.calls.put(("end_now",))
@@ -95,7 +103,9 @@ class Rig:
         self.speech = FakeSpeech()
         self.keys = TriggerKeys()
         self.detector = detector or FakeDetector()
-        self.triggers = Triggers(self.bus, self.speech, settings or Settings(), keys=self.keys,
+        # Written when always-listening shipped on (fix F2 turned the default off): plain commands still pass here.
+        settings = settings or Settings(triggers=TriggerSettings(always_listening=True))
+        self.triggers = Triggers(self.bus, self.speech, settings, keys=self.keys,
                                  detector=lambda: self.detector, clock=clock, running=running)
         if resolver is not None:
             self.triggers.set_resolver(resolver)  # queued: handled before anything said
@@ -211,10 +221,11 @@ def test_tray_toggle_holds_until_the_file_changes_that_setting(rig):
     r = rig()
     r.bus.publish(AlwaysListeningChanged(False))
     assert r.say("open spotify").via == "off"
-    r.bus.publish(ConfigChanged(Settings(wake_name="Nova")))  # unrelated save: the toggle stays
+    on = TriggerSettings(always_listening=True)
+    r.bus.publish(ConfigChanged(Settings(wake_name="Nova", triggers=on)))  # unrelated save: the toggle stays
     assert r.say("open spotify").via == "off"
     r.bus.publish(ConfigChanged(Settings(triggers=TriggerSettings(always_listening=False))))
-    r.bus.publish(ConfigChanged(Settings()))  # the file turned it back on
+    r.bus.publish(ConfigChanged(Settings(triggers=on)))  # the file turned it back on
     assert r.say("open spotify").accepted
 
 
@@ -579,3 +590,41 @@ def test_esc_hides_the_numbers_before_anything_else(rig):
     assert r.next(MarksHide).why == "esc"
     r.bus.publish(MarksHidden("esc"))
     assert eventually(lambda: not r.keys.marks_up)
+
+
+# --- fix F2: speech hears whether anyone may be talking to Nova ----------------------------------------------------
+
+
+def test_start_pushes_not_expecting_and_the_name_check(rig):
+    r = rig(settings=Settings(triggers=TriggerSettings(always_listening=False)))
+    assert r.speech.expecting == [False]
+    assert r.speech.named("Nova, open Chrome") and r.speech.named("um, Nova") and not r.speech.named("open Chrome")
+
+
+def test_always_listening_expects_speech(rig):
+    r = rig(settings=Settings(triggers=TriggerSettings(always_listening=True)))
+    assert r.speech.expecting == [True]
+
+
+def test_a_talk_session_expects_speech_until_it_closes(rig):
+    r = rig(settings=Settings(triggers=TriggerSettings(always_listening=False)))
+    tap(r)  # a talk session opens
+    assert eventually(lambda: r.speech.expecting[-1] is True)
+    r.triggers.key_event(TriggerEvent("esc", True, time.perf_counter()))
+    r.next(TalkChanged, where=lambda e: e.what == "closed")
+    assert eventually(lambda: r.speech.expecting[-1] is False)
+
+
+def test_numbers_on_screen_expect_speech(rig):
+    from nova.events import MarksHidden, MarksShown
+
+    r = rig(settings=Settings(triggers=TriggerSettings(always_listening=False)))
+    r.bus.publish(MarksShown("DISPLAY1", (0, 0, 100, 100), ((1, (0, 0, 10, 10)),)))
+    assert eventually(lambda: r.speech.expecting[-1] is True)
+    r.bus.publish(MarksHidden("done"))
+    assert eventually(lambda: r.speech.expecting[-1] is False)
+
+
+def test_the_name_check_follows_the_wake_name_switch(rig):
+    r = rig(settings=Settings(triggers=TriggerSettings(always_listening=False, wake_name=False)))
+    assert not r.speech.named("Nova, open Chrome")
