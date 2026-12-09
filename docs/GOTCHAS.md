@@ -70,7 +70,7 @@ memories aren't shared, this file is.
   that. Speech nobody addressed gets partials only up to `W` and a final only if it is ≤ 2.5 s (`audio.short_s`) or
   the last look at `W` heard the name; the rest is a `skipped` trace record (no text).
 - **MME `default` follows the Windows default; a named mic doesn't.** Windows moves its default input when a USB mic
-  or headset is plugged in (often at the next unlock), so `audio.mic: default` moved with it. A named `audio.mic` now
+  or headset is plugged in (often at the next unlock), so `audio.device: default` moved with it. A named `audio.device` now
   stays put (the change is only logged). winmm (`waveInGetDevCapsW`) sees a re-plugged mic at once; PortAudio's list
   only after a restart, and MME names are cut at 31 characters, so the setting is matched as a substring.
 - **What the un-addressed gating saves (fix F2).** The real app on his settings, a 10-min synthesized talk (no name)
