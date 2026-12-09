@@ -69,7 +69,7 @@ The LLM runs outside the process: Ollama as its own service (already installed),
 
 ## 5. Triggers, listening modes, states
 All triggers but always-listening are on by default; each can be toggled in settings. Always-listening ships off (fix F2): it makes every utterance in the room worth decoding.
-1. **Copilot key** (Windows sends LWin+LShift+F23). A low-level hook swallows it so Copilot doesn't open, and masks LWin so Start doesn't open. Hold > 250 ms = push-to-talk, one command, ends on release. Tap = open a talk session; tap again = close it. Double-tap = locked dictation. Esc = cancel. Verify on this laptop whether a real key-up arrives on release; if not, tap behaviour only, and say so.
+1. **Copilot key** (Windows sends LWin+LShift+F23). A low-level hook swallows it so Copilot doesn't open, and masks LWin so Start doesn't open. Hold > 250 ms = push-to-talk: the held speech is the first command of a talk session that stays open after the release (inside an open session a hold is push-to-talk for one clause, queued in order). Tap = open a talk session; tap again = close it. Double-tap = locked dictation. Esc = cancel. Verify on this laptop whether a real key-up arrives on release; if not, tap behaviour only, and say so.
 2. **Wake name** "Nova" (configurable, with fuzzy spellings), anywhere in the first three words, fillers before it ignored ("um, Nova, …"). "Nova, open Chrome" acts and opens a talk session; "Nova" alone opens one.
 3. **Always-listening commands** — acts only on command words (gate below).
 4. **Fallback chord** (default Ctrl+Alt+N; doctor checks it's free), same hold/tap semantics.
@@ -82,13 +82,16 @@ All triggers but always-listening are on by default; each can be toggled in sett
 - **Follow-up window:** for 8 s after any command that ran outside a session, commands don't need the name. Judged by when he started speaking.
 
 **Talk sessions** (the main way to use Nova hands-free)
-- **Open:** Copilot tap, "Nova" alone, or any "Nova, <command>". **Close:** a closing phrase ("that's all", "thanks, that's all", "stop listening"), a Copilot tap, Esc, or 30 s with no accepted command (`session.idle_s`).
+- **Open:** Copilot tap or hold (the chord too), "Nova" alone, or any "Nova, <command>". **Close:** a closing phrase ("that's all", "thanks, that's all", "stop listening"; only Tier 0's closing phrases, never the model's guess), a Copilot tap, Esc, or 30 s with no accepted command (`session.idle_s`). A clause that turns out to be no command gives the clock back the seconds it had: it doesn't extend the session.
+- **A new session starts clean.** Opening one drops, without a word, what a tap-closed session left behind: its waiting clauses and the finals of what was begun in it, with their context.
 - Inside a session nothing needs the name, and every action class is allowed as if keyed — except while the speakers play or another app holds the mic (rule above). Risky actions still confirm (§14).
 - **Clause by clause.** The mic stays open while Nova acts. Every short pause (~300 ms) ends a piece of speech; that piece is split at its continuations ("and", "then", "now", "once you're there") into clauses, which run in order while he keeps talking. Only final text executes — partials stay display-only (§4).
-- **What happens to a clause.** Discourse words and polite frames come off first ("alright", "um", "now", "can you", "for me", "let's move on and"). Nothing left, or only an acknowledgement ("great", "nice, okay", "thank you") → dropped, no LLM. Then Tier 0. Then Tier 1, which may answer `ignore` → dropped silently. A low-confidence plan becomes a Clarify only when the clause was worded as a request; otherwise it is dropped silently too.
+- **What happens to a clause.** Discourse words and polite frames come off first ("alright", "um", "now", "can you", "for me", "let's move on and"). Nothing left, or only an acknowledgement ("great", "nice, okay", "thank you") → dropped, no LLM. Then Tier 0. Then Tier 1, which may answer `ignore` → dropped silently. A low-confidence plan becomes a Clarify only when the clause was worded as a request; otherwise it is dropped silently too. A dropped clause shows nothing (the trace keeps `skipped`).
+- **Chatter does nothing and asks nothing.** A clause said in passing goes to the model flagged as a statement. The model never asks about a clause that names no app or site Nova knows ("can you pass me that"), and a Tier 0 sound-alike guess about one is dropped. Nothing is typed or searched back exactly as he said it. Real failures are still said: the brain offline (once a session), an app that isn't on the laptop, a click that missed.
+- **Questions inside a session.** A Clarify waits 8 s, not 20. The next clause that picks none of its choices (by number, name, yes / no) dismisses it without a word and runs as a clause of its own; clauses that waited behind the question go with it. An open question (no choices) takes whatever he says. Confirms keep the §14 rules.
 - **Context.** The last few executed steps, their results and what is in front now travel with each clause, so "there", "it" and "this new note" resolve. No referent → clarify.
 - **Order.** Clauses queue and run in order; one that builds on the last waits for it to verify. A step that fails or is declined stops the queue and says where. "stop" / "cancel" / "wait" clear the queue and abort the running action.
-- **Dictation inside a session.** "type this…" switches to Dictating and pauses the session's idle clock; dictation ends the usual way (§11) and the session resumes with a fresh 30 s.
+- **Dictation inside a session.** "type this…", "type" alone, "start typing" or "dictation mode" switches to Dictating and pauses the session's idle clock; dictation ends the usual way (§11) and the session resumes with a fresh 30 s.
 - **Limit:** a session hears the whole room and whatever the speakers play. The explicit open, the short idle close, the visible pill, the safe-only rule while audio plays and confirm-before-risky are the protection.
 
 **Never drop him.** Speech that passes the gate while Nova is busy is queued, not discarded. The key or the name still interrupts: it cancels what is running, as before. An answer to a Confirm or Clarify counts only from an utterance that began after the question appeared and lasted ≥ 400 ms (speech-to-text invents "yeah" on tiny clips).
@@ -221,7 +224,7 @@ Tags and grid live in their own click-through, capture-excluded window and disap
 - **claude.ai / chatgpt.com:** fallback handoff targets when the desktop apps can't be driven, or for a second parallel job.
 
 ## 11. Dictation
-- **Start:** "type this…", "write…", "start dictation", double-tap Copilot, or a plan like "open a Google Doc and type this…". **End:** "stop dictation", Copilot tap, 10 s of silence.
+- **Start:** "type this…", "write…", "start dictation", "start typing", "dictation mode", "type" alone (said to Nova, never from always-listening), double-tap Copilot, or a plan like "open a Google Doc and type this…". **End:** "stop dictation", Copilot tap, 10 s of silence.
 - **Per segment** (VAD pause ≥ 600 ms):
   1. STT.
   2. Rules: spoken commands ("new line", "new paragraph", "scratch that" = delete last segment, "delete that", punctuation words when said explicitly); filler removal (um / uh / erm; "like" / "you know" only when clearly filler); self-corrections ("Tuesday, no wait, Wednesday" → "Wednesday").

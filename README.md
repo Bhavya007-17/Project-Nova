@@ -36,8 +36,8 @@ command lists you have to memorize. Nova is neither:
 ## Features
 
 ### Listens the way you want
-Hold the Copilot key to talk, tap it to talk until you stop, say "Nova, …", or leave always-listening on for plain
-commands. Live words show while you speak.
+Hold the Copilot key while you say a command or tap it, say "Nova, …", or leave always-listening on for plain
+commands. After the key or the name Nova keeps listening until you stop. Live words show while you speak.
 
 <img src="docs/images/listening.png" alt="Listening: waveform and live words" width="640">
 
@@ -128,7 +128,7 @@ Then load the Chrome extension once: `chrome://extensions` → **Developer mode*
 uv run nova            # tray app; the island appears when you talk
 ```
 
-No Copilot key? Use the chord **Ctrl + Alt + N** (hold to talk, tap to talk until you stop), or just say "Nova, …".
+No Copilot key? Use the chord **Ctrl + Alt + N** (hold or tap, same as the Copilot key), or just say "Nova, …".
 
 ### Try it
 | Say | Nova |
