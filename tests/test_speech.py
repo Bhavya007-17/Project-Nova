@@ -493,3 +493,12 @@ def test_by_default_everything_is_expected(make):
     harness = make(FakeStt())
     harness.source.feed(speech_ms=4000, silence_ms=800)
     assert harness.next(FinalTranscript).text
+
+
+def test_partials_say_whether_the_speech_is_claimed(make):
+    harness = unaddressed(make, FakeStt())
+    harness.source.feed(speech_ms=1000)  # still talking: a partial that lands after the end isn't shown
+    assert harness.next(PartialTranscript).claimed is False
+    named = unaddressed(make, NamedStt())
+    named.source.feed(speech_ms=1000)
+    assert named.next(PartialTranscript).claimed is True  # the partial that shows the name already counts

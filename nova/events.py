@@ -84,6 +84,7 @@ class PartialTranscript:
     utterance: int
     text: str
     windowed: bool = False  # only the last few seconds were decoded (show "…" in front)
+    claimed: bool = True  # fix F2: a key, a session, the follow-up window... or the name: this may be for Nova
 
 
 @dataclass(frozen=True)

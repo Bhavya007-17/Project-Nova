@@ -104,6 +104,7 @@ class _Final:
     ended: SpeechEnded | None = None  # set when the utterance really ended with this audio
     endpoint_at: float = 0.0
     early: bool = False  # decoding started before the endpoint
+    queued: bool = False  # its decode is on the final lane (fix F2: speech nobody addressed may wait for the last look)
     result: _Result | None = None
     announced: bool = False  # published as a PauseCandidate
 
@@ -579,29 +580,19 @@ class SpeechWorker:
         talk = self._talks.get(event.utterance)
         if talk is not None and (event.reason == "key" or self._claimed_now()):
             talk.claimed = True
-        if talk is not None and self._verdict(talk, event.speech_end) is FinalVerdict.DROP:
-            for other in stale:
-                del self._finals[other]
-            self._skip(event, talk)
-            return
         key = (event.utterance, event.start, event.end)
         final = self._finals.get(key)
         for other in stale:
             if other != key:
                 del self._finals[other]
-        final_is_new = final is None
         if final is None:
             final = _Final(key)
             self._finals[key] = final
         else:
             final.early = True
         final.ended = event
-        if final_is_new:
-            assert self._final_lane is not None
-            self._final_lane.put(_Job("final", *key, pcm=event.pcm), self._wanted)
         final.endpoint_at = time.perf_counter()
-        if final.result is not None:
-            self._finish(final)
+        self._settle(final)
 
     def _claimed_now(self) -> bool:
         return self._expecting or self._held or self._attentive or self._dictating or self._talking
@@ -628,7 +619,7 @@ class SpeechWorker:
                     del self._finals[other]
                 if talk is not None and self._verdict(talk, utt.speech_end) is not FinalVerdict.KEEP:
                     return  # long, and nobody addressed it (yet): no early decode, the endpoint decides
-                self._finals[key] = _Final(key)
+                self._finals[key] = _Final(key, queued=True)
                 assert self._final_lane is not None
                 self._final_lane.put(_Job("final", *key, pcm=self._ep.audio(*pause)), self._wanted)
             self._candidate(self._finals[key])
@@ -690,7 +681,7 @@ class SpeechWorker:
                 continue  # speech resumed after that pause; a newer decode replaced it
             final.result = result
             if final.ended is not None:
-                self._finish(final)
+                self._settle(final)
             else:
                 self._show(job, self._fixed(result.text))  # an early decode in a pause: refresh the live words
                 self._candidate(final)
@@ -707,20 +698,26 @@ class SpeechWorker:
         if not talk.claimed and text and self._named is not None and self._named(text):
             talk.claimed = True
         for final in [f for k, f in self._finals.items() if k[0] == job.utterance]:
-            if final.ended is not None and final.result is not None:
-                self._finish(final)  # a final held for this look
+            if final.ended is not None:
+                self._settle(final)  # a final waiting for this look
 
-    def _finish(self, final: _Final) -> None:
-        """The utterance ended and its final is decoded: hand it on, drop it, or hold it for the last look."""
+    def _settle(self, final: _Final) -> None:
+        """The utterance ended: decode its final and hand it on, drop it, or wait for the last look at the name window
+        (no decode meanwhile: a long utterance nobody addressed must not cost a final when the CPU is short)."""
         ended = final.ended
         assert ended is not None
         talk = self._talks.get(ended.utterance)
         verdict = FinalVerdict.KEEP if talk is None else self._verdict(talk, ended.speech_end)
-        if verdict is FinalVerdict.KEEP:
-            self._emit_final(final)
-        elif verdict is FinalVerdict.DROP:
-            self._finals.pop(final.key, None)
+        if verdict is FinalVerdict.DROP:
+            self._finals.pop(final.key, None)  # a queued early decode goes too (``_wanted``)
             self._skip(ended, talk)
+        elif verdict is FinalVerdict.KEEP:
+            if final.result is not None:
+                self._emit_final(final)
+            elif not final.queued:
+                final.queued = True
+                assert self._final_lane is not None
+                self._final_lane.put(_Job("final", *final.key, pcm=ended.pcm), self._wanted)
 
     def _skip(self, ended: SpeechEnded, talk: _Talk | None) -> None:
         """Nobody addressed it, it was long and the name window had no name: no final (fix F2). The trace gets a
@@ -757,7 +754,7 @@ class SpeechWorker:
         if text and text != talk.shown_text:
             talk.shown_text = text
             talk.partials += 1
-            self._bus.publish(PartialTranscript(job.utterance, text, job.windowed))
+            self._bus.publish(PartialTranscript(job.utterance, text, job.windowed, talk.claimed))
 
     def _emit_final(self, final: _Final) -> None:
         self._finals.pop(final.key, None)

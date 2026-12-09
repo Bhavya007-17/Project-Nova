@@ -22,7 +22,7 @@ from enum import Enum
 class FinalVerdict(Enum):
     KEEP = "keep"  # decode it and hand it on
     DROP = "drop"  # nobody addressed it: no final
-    WAIT = "wait"  # decode it, but hold it until the last look at the window says whether the name was there
+    WAIT = "wait"  # not yet: the last look at the window says whether the name was there (no decode meanwhile)
 
 
 def wants_partial(*, claimed: bool, end_s: float, heard_s: float, window_s: float) -> bool:

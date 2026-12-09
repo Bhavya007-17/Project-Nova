@@ -50,10 +50,11 @@ class Prefetcher:
         self._seen: list[int] = []
         self._lock = threading.Lock()
 
-    def heard(self, utterance: int, text: str) -> bool:
-        """A partial (bus thread): start the snapshot if it matches, nothing runs, and this utterance hasn't had one."""
+    def heard(self, utterance: int, text: str, claimed: bool = True) -> bool:
+        """A partial (bus thread): start the snapshot if it matches, nothing runs, and this utterance hasn't had one.
+        Never for speech nobody addressed (fix F2: a video saying "show me" must not cost a UIA walk)."""
         with self._lock:
-            if utterance in self._seen or not wants_snapshot(text) or not self._idle():
+            if not claimed or utterance in self._seen or not wants_snapshot(text) or not self._idle():
                 return False
             self._seen = [*self._seen[-(_KEEP - 1):], utterance]
         self._spawn(self._take)

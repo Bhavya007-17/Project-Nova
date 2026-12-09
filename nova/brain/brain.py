@@ -362,7 +362,8 @@ class Brain:
         # Prefetch (07d): the front window's snapshot while he says "show me / click / where's ...", never otherwise
         self._prefetcher = Prefetcher(self._prefetch, self._idle)
         self._unsubscribe = [
-            bus.subscribe(PartialTranscript, lambda event: self._prefetcher.heard(event.utterance, event.text)),
+            bus.subscribe(PartialTranscript,
+                          lambda event: self._prefetcher.heard(event.utterance, event.text, event.claimed)),
             bus.subscribe(DictationChanged, self._on_dictation),
             bus.subscribe(Gated, self._on_gated),
             bus.subscribe(SpeechEnded, self._on_speech_end),
