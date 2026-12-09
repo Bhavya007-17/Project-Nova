@@ -18,7 +18,10 @@ What is already there (2026-11-13): `nova latency` prints start p50 / p95 per co
    - the prompt — count its tokens; the page rows are the part that varies;
    - app activation — `steps[].method` says which escalation worked. If it is the third one every time, the first two tries are wasted time;
    - cache the page map per tab until the DOM changes (a mutation flag in the content script, armed only after a map was asked for);
-   - the endpoint — 300 ms of silence sits inside every number (see 3).
+   - the endpoint — 300 ms of silence sits inside every number (see 3);
+   - anything Nova spawns per command becomes a warm worker, re-warmed at start and after sleep; after a resume from sleep, mark every warm state stale so the next key re-warms instead of failing (added 2026-12-02);
+   - the CPU model's cold start: ~17 s of it is reading the static prefix (F1). This llama-server lists `--slot-save-path`: try saving the prefix's cache once and restoring it, keyed by model + build + prefix (added 2026-12-02);
+   - if 09b is built: integration server cold starts (preload the ones used in the last hour on the key) and the intent path p50 per integration.
    Keep a fix only if its row improves, no other row gets more than 5 % worse, and `nova eval` is unchanged.
 3. **Session speed candidates** (left open by 07b). They need real session audio: with his OK, record three of his demo runs into `fixtures/session-audio/` (git-ignored).
    - Act on words that are stable across two partial decodes. Needs word timestamps, and a way to take words that already ran out of the final.
@@ -30,6 +33,7 @@ What is already there (2026-11-13): `nova latency` prints start p50 / p95 per co
    - **Actions he didn't ask for:** `nova soak report` lists every command that ran without the key or the name (time + action type); he marks the ones that weren't his. Target per run: 0 risky, ≤ 1 safe.
    - **Talk back (09a), if built:** run B again with talk back on. Count the `echo` drops and any action that started while Nova was speaking. Target: 0 actions from Nova's own voice.
    - **Resources:** memory growth < 50 MB after the first 10 minutes; handles, threads and GDI objects flat; no hook loss left unrepaired; idle CPU < 2 %.
+   - If 09b is built: the soak line also counts integration server processes and their memory; idle stop and the 3-server cap must hold all day.
    - Other people get transcribed during a soak. Tell them, or set `logs.transcripts: false` for the run — the counts still work.
    - Where leaks hide in this code: COM pointers in the ctypes modules (UIA, the audio detector, app activation) — every path must release; clipboard memory; one `threading.Timer` per notice; the llama-server child across reloads; QML objects for chips and number tags; the content script's element map.
 5. **`tier0.py`** (~1,300 lines, `parse()` ~100): split it only if it slowed this stage's own work. By verb family, `nova eval` and `tests/test_tier0.py` green before and after, and no behaviour change in the same commit.

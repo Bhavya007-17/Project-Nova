@@ -1,6 +1,6 @@
 # Fix F4: clicks that land
 
-**Read:** CLAUDE.md, SPEC §8, §9, §16; GOTCHAS "Chrome extension", "Control anything (07c)" and "Guide + loop (07d)"; `docs/prompts/07c-control-anything.md`, `07d-guide-and-loop.md`; `DIAGNOSIS.md` cause 7. Needs F1–F3 merged.
+**Read:** CLAUDE.md, SPEC §8, §9, §16; GOTCHAS "Chrome extension", "Control anything (07c)" and "Guide + loop (07d)"; `docs/prompts/07c-control-anything.md`, `07d-guide-and-loop.md`; `DIAGNOSIS.md` cause 7. Needs F1b merged. In the order it runs after F3, but it doesn't depend on F2 or F3: it can move up if clicks bother him most.
 **Goal:** "click on X" lands in ≤ 1.5 s in Chrome and ≤ 1.0 s in other apps, including when he says numbers as words. It never takes a slow detour that ends in a number overlay for something plainly on the page.
 **Branch:** `fix/f4-clicks` from `origin/main`.
 
@@ -8,20 +8,23 @@ Measured on his laptop:
 - **Nov 27,** "click on forty hours?" on YouTube:
   1. The page map couldn't find it: the page says "40 hours".
   2. It fell back to UI Automation.
-  3. Click by meaning failed (no brain that day).
+  3. Click by meaning failed (no brain that day; fixed in F1).
   4. The number overlay came up after 3.2 s.
 - **Nov 24,** "click on inbox" in Gmail: it worked, but took 3.4 s in total.
 - **Nov 4–14,** before 07c, clicks went to the page map at 117 ms p50 / 169 ms p95.
 - At least 18 of his 165 logged real commands are clicks. Since 07c they all parse as `ui_click`.
+- **Dec 2** (F1's session, his laptop): with the brain warm, Tier 1 answers in p50 490 ms / p95 592 ms. A model pick over page rows fits the 1.5 s budget when the rows are few.
 
-## What is already there (main @ 5299600; find things by name)
+## What is already there (main @ 5862457 + the fix stages before this one; find things by name)
 - **Tier 0:** "click (on) X" → `ui_click{name}`. It was `page_click` before 07c.
-- **`hands.ui_click`:**
-  - With Chrome in front, it tries `chrome._resolve_element` first (`pagemap.rank` + `decide`).
+- **`Hands._resolve_click`** (`nova/actions/hands.py`):
+  - With Chrome in front, it tries the page first: `Chrome.resolve(Step("page_click", …))` → `_resolve_element` (`pagemap.rank` + `decide`).
   - A miss raises "Couldn't find “…” on this page.", and hands logs "page map: …; trying UI Automation".
-  - Then `pointing` takes over: UIA locate with warm snapshots (up to ~1 s), OCR (WinRT), click by meaning (`brain/meaning.py`, where the model picks a row), and finally numbers ("I don't see “…”: say a number").
-- **`pagemap._match`:** exact, plural, prefix (≥ 4 letters), synonyms, or fuzz ≥ 80 (≥ 4 letters, not digits). Number words never match digits, and nothing maps "first" to "1st".
-- **The router's page path** (non-Tier-0 phrasing): `self._page(text)` gives `direct` on a plain match. Otherwise Tier 1 sees the top page rows.
+  - Then `Pointer.locate` (`nova/actions/pointing.py`) takes over: UIA with warm snapshots (up to ~1 s), OCR (WinRT), click by meaning (`brain/meaning.py`, where the model picks a row), and finally numbers ("I don't see “…” — say a number").
+- **`pagemap._match`** (`nova/chrome/pagemap.py`): exact, plural, prefix (≥ 4 letters), synonyms, or `fuzz.ratio` ≥ 80 (≥ 4 letters, not digits). Number words never match digits, and nothing maps "first" to "1st".
+- **The router:**
+  - Its page path (non-Tier-0 phrasing): `self._page(text, ctx)` gives `direct` on a plain match. Otherwise Tier 1 sees the top page rows.
+  - Outside Chrome, `Hands.button_named` turns a bare button name ("don't save") into a `ui_click` with no LLM.
 - **GOTCHAS:** "Chromium builds its accessibility tree only when asked" (the first UIA snapshot is slow), and "Don't query UIA on every command (it turns Chrome's accessibility tree on)".
 
 ## Decided: build it this way (all of 07c–07e stays on, per his decision)

@@ -1,48 +1,62 @@
 # Fix track (December 2026): make Nova work again
 
-Nova got slow and stopped hearing him after 07a–07e. `DIAGNOSIS.md` (next to this file) has the measured causes from his laptop's logs, Nov 2–28. These six stages fix them before any new feature. Each one fits in one Claude Code session.
+Nova got slow and stopped hearing him after 07a–07e. `DIAGNOSIS.md` (next to this file) has the measured causes from his laptop's logs, Nov 2–28. These stages fix them before any new feature. Each one fits in one Claude Code session.
 
-## Bhavya's decisions (2026-12-01): settled
-- **Base:** the code on his laptop: `stage-07e-rewrite` @ `1af1c6a`, which has the same tree as `main` @ `5299600`. `stage-01a-eval-layout`, `mac_shaashwat_test` and `docs/next-stage-prompts` are parked. Don't merge, cherry-pick or follow them in this track.
+**Status (2026-12-02):** F1 is merged (PR #36): the brain runs from Ollama's files on disk, without the Ollama app. PR #37 put talk sessions back on the usual island faces. F1's report left five loose ends, so F1b comes next.
+
+## Bhavya's decisions: settled
+- **Base:** `main` @ `5862457` (F1 + #37). `stage-01a-eval-layout`, `mac_shaashwat_test` and `docs/next-stage-prompts` are parked. Don't merge, cherry-pick or follow them in this track.
 - **Copilot key = his "e" key.** His E key is broken, and `Documents\AutoHotkey\copilot-to-e.ahk` (in Startup) types "e" from the Copilot key. Nova never uses or swallows it (`triggers.copilot_key: false`). Nova's key is the chord (`ctrl+alt+n`; he can change it in settings).
 - **Laptop mic only** (`audio.device: Microphone Array`).
 - **Always-listening off.** Nova acts on "Nova …" or the key.
 - **Every trigger opens a talk session:** "Nova", "Nova, <command>", a key tap or a key hold. There is no one-command mode.
-- **The model stays loaded while the laptop is plugged in.** It steps aside when Fusion needs the GPU. On battery it unloads after 10 min.
+- **A talk shows the usual island faces** (2026-12-02, PR #37): listening between clauses, then each clause's thinking → step → result. No session pill, no stop button.
+- **The model stays loaded while the laptop is plugged in** (`llm.keep_alive: plugged`, F1). It steps aside when the GPU fills up. On battery it unloads after 10 min.
 - **All of 07c, 07d and 07e stays on.**
 - **Vision is in (F6):** local only. The approach and model are picked by measuring on his own screens.
-- **Model:** `qwen3.5:4b` stays the brain. His bench (2026-11-04, `docs/DEPS.md`): 94.9 % of his phrasings, against 62.4 % for `qwen3.5:2b` and `gemma4:e2b` and 86.1 % for `qwen2.5:7b`. It answers in ~0.44 s warm through llama-server. A second model comes only if F6's bench says so.
+- **Model:** `qwen3.5:4b` stays the brain: 94.9 % of his phrasings in his bench (`docs/DEPS.md`), against 62.4 % for `qwen3.5:2b` and `gemma4:e2b` and 86.1 % for `qwen2.5:7b`. Warm p50 469–498 ms through Ollama 0.40.19's llama-server (F1). A second model comes only if F6's bench says so.
+
+## His settings
+His choices above are in his own settings file, not in git:
+- **Until F1b is merged** they are uncommitted edits in `config/settings.yaml`. That file is tracked, so `git switch` refuses to run while #37's change to it is pending. Carry them across: `git stash push config/settings.yaml`, switch, `git stash pop`. Never commit them, never reset them.
+- **From F1b on** they live in `config/settings.local.yaml` (git-ignored). `config/settings.yaml` goes back to being the shipped defaults.
 
 ## Order
 | File | Fixes | The live demo proves |
 |---|---|---|
-| `F1-brain.md` | Every loose request fails after 2 s whenever the Ollama app isn't running; 10 s cold starts; his settings | Loose commands work with the Ollama app quit, and again after 15 min idle |
+| `F1-brain.md` | **Done** (PR #36): the brain without the Ollama app, one brain status, warm while plugged in, the VRAM watch | |
+| `F1b-loose-ends.md` | F1's open items: "warming up" on every wake, slow failures in cleanup and rewrite, the GPU-or-CPU edge cases, the 17 s CPU first answer; his settings out of git; Nova at login | Nova is running after a reboot, and loose commands never show "Warming up…" while plugged in |
 | `F2-ears.md` | Background audio decoded nonstop, prefetch on chatter, the hook dropped under load, mic surprises | A podcast plays for 10 min, then "Nova, …" works the first time; the Copilot key still types "e" |
-| `F3-sessions.md` | Sessions everywhere; non-commands stay quiet; dictation inside a session; the 07b context mix | A 2-minute session with chatter in the middle |
+| `F3-sessions.md` | Holds open sessions too; chatter does nothing and asks nothing; dictation inside a session; the 07b context mix | A 2-minute session with chatter in the middle |
 | `F4-clicks.md` | "forty hours" vs "40 hours"; the slow UI Automation detour in Chrome | Clicks in Chrome land in ≤ 1.5 s |
 | `F5-gate.md` | Stages merged without their live demo | 30-min soak + live script + docs + a stable tag |
 | `F6-eyes.md` | Things on screen with no name to click | "click the shuffle button", "where's the settings gear?" |
 
-F1 → F5 in order. F6 only after F5 is merged.
+F1b → F5 in order. F4 needs only F1b, so it can move up if clicks bother him most. F6 only after F5 is merged and tagged.
+
+**After the track:** the main track resumes (`docs/prompts/README.md`). 07f (dictation context) and 09b (integrations) were added on 2026-12-02. Both wait for F5's tag.
 
 ## Running a stage
 1. PowerShell in `C:\dev\nova`, run `claude`, then `/clear`.
 2. Use one plain session. No Foreman, no sub-agents, no worktrees: 07b–07e lost the thread over dozens of context compactions.
-3. Paste this (replace `F1-brain` with the stage's file name):
+3. Paste this (replace `F1b-loose-ends` with the stage's file name):
    ```
-   Read CLAUDE.md, docs/SPEC.md, docs/GOTCHAS.md, docs/prompts/fix/README.md and docs/prompts/fix/DIAGNOSIS.md, then docs/prompts/fix/F1-brain.md. Before writing code:
+   Read CLAUDE.md, docs/SPEC.md, docs/GOTCHAS.md, docs/prompts/fix/README.md and docs/prompts/fix/DIAGNOSIS.md, then docs/prompts/fix/F1b-loose-ends.md. Before writing code:
    1. Open every file the prompt names. Check each "What is already there" line against today's code and list what moved.
    2. Do the prompt's "Probe first" on this laptop and show me the numbers.
    3. Write the plan: files, order, the tests you write first, what you measure before and after, and anything in the prompt you think is wrong (say why).
    Wait for my OK. Then build on the stage's branch from origin/main, tests first, committing as you go. If the prompt turns out wrong halfway, stop and tell me instead of working around it. Stop when the stage is done and report: Works / Doesn't yet / Numbers / Risks for next stage.
    ```
-4. Do the live demo at the bottom of the stage file. When it works: PR → one approval → merge. Pull `main` on the laptop before the next stage.
+4. Do the live demo at the bottom of the stage file. When it works: PR → CI green → his approval (or his admin merge) → merge. Pull `main` on the laptop before the next stage.
 5. Out of usage mid-stage: `Continue docs/prompts/fix/<file> from where it stopped — check git status and the last report first.`
 
 ## Rules for this track
-- Find code by name, not line number. "What is already there" was read from `main` @ `5299600` on 2026-12-01.
+- Find code by name, not line number. "What is already there" was read from `main` @ `5862457` on 2026-12-02.
 - "Decided" is settled: build it that way, and if it looks wrong, say so in the plan. "Check" means it was reasoned, not measured: measure it on the laptop and write the answer into `docs/GOTCHAS.md`.
 - Measure before and after every change: `nova latency`, the health line (from F2 on), and the stage's own probe.
+- Nothing on a request's path may call Ollama (`:11434`). F1 made the brain independent of the app; keep it that way.
+- Nova runs from this checkout. Before a live demo: Quit Nova from the tray, then start `.venv\Scripts\novaw.exe` (from F1b on, it also starts at login).
+- `uv run pytest` passes on his laptop as well as on CI. A failure is never "just his settings" (from F1b on, his settings can't touch the tests).
 - No transcripts in tests, fixtures, reports, PRs or commits. His logs, `fixtures/command-set/` and any screens he records stay on the laptop.
 - Ask once before anything that takes focus, sends keys, plays audio, or downloads more than 50 MB.
 - No new runtime. A new dependency needs one line in `docs/DEPS.md` and must be under ~50 MB, or ask first.
