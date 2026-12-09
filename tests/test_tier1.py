@@ -803,3 +803,21 @@ def test_pick_on_the_cpu_shows_fewer_rows():
 def test_pick_errors_become_thoughts_without_data():
     assert tier1(FakeOllama(error=LLMError("down"))).pick("x", ROWS).error == "down"
     assert tier1(FakeOllama(text="nope")).pick("x", ROWS).data is None
+
+
+# --- a click's model rung (fix F4): only a model that is loaded on the GPU, and only as long as the click has ---------
+
+def test_ready_names_the_gpu_model_only_when_it_is_loaded():
+    client = FakeOllama("qwen35", resident=("qwen3.5:2b-q4_K_M",))
+    assert tier1(client).ready() == Choice("qwen3.5:2b-q4_K_M", "gpu")
+    assert tier1(FakeOllama("qwen35", resident=())).ready() is None  # cold: a load is ~5 s, more than a click has
+    assert tier1(client, FakeGovernor(Choice("qwen3.5:2b-q4_K_M", "cpu"))).ready() is None  # ~10x slower
+    assert not loads(client)
+
+
+def test_think_takes_a_shorter_timeout():
+    client = FakeOllama("qwen35")
+    t = tier1(client)
+    t.think("click on the rain one", Seen("Google Chrome"), page=["1 link: Rain sounds"], timeout=0.9)
+    t.think("click on the rain one", Seen("Google Chrome"), page=["1 link: Rain sounds"], timeout=60.0)
+    assert [c[3]["timeout"] for c in requests(client)] == [0.9, 6.0]  # never longer than the setting

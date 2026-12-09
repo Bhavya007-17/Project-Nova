@@ -242,11 +242,12 @@ class Tier1:
     def think(self, text: str, seen: Seen, catalog: Catalog | None = None, *, asked: str | None = None,
               answer: str | None = None, choice: Choice | None = None,
               page: Sequence[str] | None = None, before: Sequence[str] = (),
-              ui: Sequence[str] | None = None, statement: bool = False) -> Thought:
+              ui: Sequence[str] | None = None, statement: bool = False, timeout: float | None = None) -> Thought:
         """``page``: the ranked page elements, one line each (``nova.chrome.pagemap.llm_rows``), when he points at
         the page. ``before``: a talk session's last steps, oldest first (``Router.before``). ``ui``: the native
         window's rows (``nova.actions.rows``) for click by meaning — same static prefix, so the cache still hits.
-        ``statement``: a talk clause he said as a statement, not worded as a request (fix F3)."""
+        ``statement``: a talk clause he said as a statement, not worded as a request (fix F3). ``timeout``: the
+        answer's limit when shorter than the setting (a click's model rung, fix F4)."""
         catalog = catalog or self._catalog()
 
         def build(choice: Choice) -> dict[str, Any]:
@@ -262,7 +263,17 @@ class Tier1:
                                   asked=asked, answer=answer, page=page, before=before or None, ui=ui,
                                   statement=statement)
 
-        return self._ask(build, prompt.SCHEMA, catalog, choice)
+        return self._ask(build, prompt.SCHEMA, catalog, choice, timeout)
+
+    def ready(self) -> Choice | None:
+        """The model a request would use, when it is loaded on the GPU and nothing stops it: a click's model rung
+        (fix F4) runs only then. A cold load (~5 s) or the CPU (~10x slower) can't fit a click's 1.5 s."""
+        if self._status is not None and self._status.gate():
+            return None
+        choice = self._pinned or self._governor.choose()
+        if choice.device != "gpu" or not self._loader.resident(choice.model):
+            return None
+        return choice
 
     def pick(self, goal: str, rows: Sequence[str], *, did: Sequence[str] = (), front: str | None = None,
              title: str | None = None, done: bool = True, choice: Choice | None = None) -> Thought:
@@ -277,7 +288,7 @@ class Tier1:
         return self._ask(build, prompt.pick_schema(did, done), self._catalog(), choice)
 
     def _ask(self, build: Callable[[Choice], dict[str, Any]], schema: dict[str, Any], catalog: Catalog,
-             choice: Choice | None) -> Thought:
+             choice: Choice | None, timeout: float | None = None) -> Thought:
         """The model the governor picks (loaded first if it's cold), the static prefix + ``build(choice)`` -> JSON."""
         began = time.perf_counter()
         self._cancel.clear()
@@ -285,6 +296,7 @@ class Tier1:
         if note:  # no model can run: say so now, never after a timeout (fix F1)
             return Thought(error=note, choice=choice, ms=(time.perf_counter() - began) * 1000)
         llm = self._settings()
+        limit = llm.timeout_s if timeout is None else min(llm.timeout_s, timeout)
         warm_ms = 0.0
         try:
             choice = choice or self._pinned or self._governor.choose()
@@ -309,12 +321,12 @@ class Tier1:
             if dialect.raw:
                 reply = self._client.generate(
                     choice.model, static + chatml_turn(prompt.dumps(request), dialect.think_block), schema=schema,
-                    options=self._options(choice), keep_alive=llm.keep_alive, timeout=llm.timeout_s,
+                    options=self._options(choice), keep_alive=llm.keep_alive, timeout=limit,
                     num_predict=MAX_TOKENS)
             else:
                 reply = self._client.chat(choice.model, prompt.messages(messages, request), schema=schema,
                                           options=self._options(choice), keep_alive=llm.keep_alive,
-                                          timeout=llm.timeout_s, num_predict=MAX_TOKENS)
+                                          timeout=limit, num_predict=MAX_TOKENS)
             self._governor.used()
         except LLMCancelled:
             return Thought(error="Cancelled", choice=choice, ms=(time.perf_counter() - began) * 1000, cancelled=True,
