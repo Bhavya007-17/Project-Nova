@@ -502,3 +502,20 @@ def test_partials_say_whether_the_speech_is_claimed(make):
     named = unaddressed(make, NamedStt())
     named.source.feed(speech_ms=1000)
     assert named.next(PartialTranscript).claimed is True  # the partial that shows the name already counts
+
+
+def test_mic_changed_says_when_the_configured_mic_is_missing():
+    bus, events = Bus(), queue.Queue()
+    bus.subscribe(MicChanged, events.put)
+
+    class Fallback(FakeSource):
+        setting = "Microphone Array"
+        fallback = True  # nothing matched: the Windows default stands in
+
+    worker = SpeechWorker(bus, load_stt=FakeStt, load_vad=FakeVad, source=Fallback)
+    worker.start()
+    try:
+        opened = events.get(timeout=3.0)
+        assert opened.open and opened.fallback == "Microphone Array"
+    finally:
+        worker.close()

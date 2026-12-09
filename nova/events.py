@@ -53,6 +53,7 @@ class MicChanged:
     open: bool
     device: str
     why: str
+    fallback: str = ""  # open on the Windows default because this configured mic wasn't found (fix F2)
 
 
 @dataclass(frozen=True)

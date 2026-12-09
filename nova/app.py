@@ -21,6 +21,7 @@ from .health import HealthMeter
 from .hook import TriggerHook
 from .keys import TriggerKeys
 from .log import TraceLog, setup_app_log
+from .mic_notice import MicNotice
 from .session import LockWatcher
 from .speech import standard_worker
 from .triggers import Triggers, running_now
@@ -91,10 +92,13 @@ def run() -> int:
         speech.set_hearing(event.settings.audio.name_window_s, event.settings.audio.short_s)
         trace.transcripts = event.settings.logs.transcripts
 
+    mic_said: list[MicChanged | None] = [None]
     unsubscribe = [
         bus.subscribe(PowerChanged, lambda event: speech.set_enabled(event.on)),
         bus.subscribe(ConfigChanged, on_config),
         bus.subscribe(MicChanged, lambda e: _log.info("mic %s: %s (%s)", "open" if e.open else "closed", e.why, e.device)),
+        bus.subscribe(MicChanged, lambda e: mic_said.__setitem__(0, e)),  # the tray subscribes later (fix F2)
+        bus.subscribe(MicChanged, MicNotice(bus)),  # a missing mic is told beside the island, once (fix F2)
         bus.subscribe(SpeechReady, lambda e: _log.log(logging.INFO if e.ok else logging.ERROR, "speech: %s", e.detail)),
     ]
     # Hands + Tier 0 (Stage 04): the app catalog (cached list now, Start menu re-read every 10 min) feeds the gate's
@@ -134,7 +138,7 @@ def run() -> int:
     try:
         from .tray import run_tray
 
-        return run_tray(bus, store, tuple(notices), brain=lambda: brain.status.said)
+        return run_tray(bus, store, tuple(notices), brain=lambda: brain.status.said, mic=lambda: mic_said[0])
     except Exception:
         _log.exception("Nova crashed")
         raise

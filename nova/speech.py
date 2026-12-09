@@ -480,7 +480,8 @@ class SpeechWorker:
             return
         if not self._heard_sound and not self._warned_silent and now - self._opened_at > SILENT_MIC_S:
             self._warned_silent = True
-            self._bus.publish(MicChanged(True, source.name, "the mic sends only silence: muted, or blocked in Windows privacy settings?"))
+            self._bus.publish(MicChanged(True, source.name, "the mic sends only silence: muted, or blocked in Windows privacy settings?",
+                                         self._fallback()))
 
     def _open_source(self) -> None:
         source = self._source
@@ -505,7 +506,11 @@ class SpeechWorker:
         self._gate = EnergyGate()
         if self._vad is not None:
             self._vad.reset()
-        self._bus.publish(MicChanged(True, source.name, self._why_next))
+        self._bus.publish(MicChanged(True, source.name, self._why_next, self._fallback()))
+
+    def _fallback(self) -> str:
+        """The configured mic Windows doesn't have right now (the default stands in), or ""."""
+        return self._source.setting if getattr(self._source, "fallback", False) else ""
 
     def _close_source(self, why: str) -> None:
         self._cancel_utterance()
