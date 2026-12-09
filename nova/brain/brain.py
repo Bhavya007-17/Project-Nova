@@ -134,7 +134,7 @@ class IslandAsker:
     def choose(self, question: str, choices: Sequence[str]) -> int | None:
         self._drain()
         self._bus.publish(Asking("clarify", question, tuple(choices)))
-        self._bus.publish(BrainProgress("clarify"))
+        self._bus.publish(BrainProgress("clarify", choices=tuple(choices)))
 
         def judge(item: object) -> object:
             if isinstance(item, IslandAction):

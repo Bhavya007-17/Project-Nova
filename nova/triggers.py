@@ -313,7 +313,7 @@ class Triggers:
             elif state is None:
                 _log.warning("brain asked for an unknown state %r", item.state)
             else:
-                self._feed(Progress(state, now, item.why), now)
+                self._feed(Progress(state, now, item.why, item.choices), now)
         elif isinstance(item, IslandAction):
             if item.what == "no" and outputs(self._machine).asking:
                 self._feed(Cancel(now, "No"), now)  # the island's No = Esc; Yes / a choice is the brain's

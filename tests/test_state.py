@@ -19,6 +19,7 @@ from nova.state import (
     ERROR_S,
     QUEUE_MAX,
     QUEUE_MAX_AGE_S,
+    TALK_CLARIFY_S,
     TALK_IDLE_S,
     TALK_QUEUE_MAX,
     TALK_QUEUE_MAX_AGE_S,
@@ -1130,6 +1131,80 @@ def test_a_failed_step_stops_the_queue_and_says_what_was_skipped():
     assert talk_events(run.effects, "resumed")[0].why == "done" and run.m.talk is not None
     run(Tick(4.0 + ERROR_S))
     assert run.state is State.IDLE and run.m.talk is not None
+
+
+CHOICES = ("Notepad", "Sticky Notes")
+
+
+def questioned(at=1.0):
+    """A talk (closes at ``at`` + 30.1) whose clause at 9-10 s raised a Clarify at 11 s ("which one?")."""
+    run = talking(at)
+    say(run, 1, "can you put the notes up", 9.0)  # final at 10.0
+    return run(Progress(State.CLARIFY, 11.0, choices=CHOICES))
+
+
+def test_a_talk_question_waits_eight_seconds_and_goes_quietly():
+    run = questioned()
+    assert TALK_CLARIFY_S == 8.0 and run.m.deadline == pytest.approx(11.0 + TALK_CLARIFY_S)
+    run(Tick(11.0 + TALK_CLARIFY_S))
+    assert run.state is State.IDLE and run.has(Cancelled)[0].why == "no answer" and run.m.talk is not None
+    resumed = talk_events(run.effects, "resumed")[0]
+    assert resumed.why == "ignored" and resumed.closes_at == pytest.approx(19.0 + 21.1)  # gave nothing back
+    outside = Run()(heard(1, "Nova, open the notes", 1.0), Progress(State.CLARIFY, 1.4, choices=CHOICES))
+    assert outside.m.talk is not None and outside.m.deadline == pytest.approx(1.4 + TALK_CLARIFY_S)
+
+
+def test_a_question_outside_a_talk_keeps_its_twenty_seconds():
+    run = asking(State.CLARIFY, at=10.0)
+    assert run.m.talk is None and run.m.deadline == pytest.approx(10.0 + 20.0)
+
+
+def test_a_clause_that_picks_no_choice_dismisses_the_question_and_runs():
+    run = questioned()
+    say(run, 2, "make it full screen", 12.0)  # final at 13.0
+    assert run.has(Cancelled)[0].why == "dismissed" and not run.has(Answer)
+    command = run.has(Command)[0]
+    assert command.decision.text == "make it full screen" and command.decision.via == "talk"
+    assert run.state is State.THINKING and not run.has(Skipped)
+
+
+def test_a_pick_still_answers_a_talk_question():
+    for answer in ("the second one", "sticky notes", "no"):
+        run = questioned()
+        say(run, 2, answer, 12.0)
+        assert run.has(Answer)[0].text == answer and not run.has(Cancelled) and run.state is State.CLARIFY
+
+
+def test_small_talk_neither_answers_nor_dismisses_a_talk_question():
+    run = questioned()
+    say(run, 2, "hmm", 12.0)
+    assert not run.has(Cancelled) and run.state is State.CLARIFY
+
+
+def test_an_open_question_in_a_talk_takes_what_he_says():
+    run = talking(1.0)
+    say(run, 1, "can you open something", 9.0)
+    run(Progress(State.CLARIFY, 11.0))  # no choices: "What should I open?"
+    say(run, 2, "make it full screen", 12.0)
+    assert run.has(Answer)[0].text == "make it full screen" and not run.has(Cancelled)
+
+
+def test_clauses_waiting_behind_a_dismissed_question_are_skipped_before_the_new_one_runs():
+    run = talking(1.0)
+    say(run, 1, "open the notes and then make it full screen", 9.0)
+    run(Progress(State.CLARIFY, 11.0, choices=CHOICES))
+    say(run, 2, "open chrome", 12.0)
+    assert run.has(Cancelled)[0].why == "dismissed" and run.has(Skipped)[0].texts == ("make it full screen",)
+    assert run.has(Command)[0].decision.text == "open chrome" and run.m.queue == ()
+
+
+def test_a_confirm_in_a_talk_is_not_dismissed_by_other_words():
+    run = talking(1.0)
+    say(run, 1, "close notepad", 9.0)
+    run(Progress(State.CONFIRM, 11.0))
+    say(run, 2, "make it full screen", 12.0)
+    assert run.has(Answer) and not run.has(Cancelled) and run.state is State.CONFIRM
+    assert run.m.deadline == pytest.approx(11.0 + CONFIRM_S)
 
 
 def test_a_declined_or_timed_out_confirm_stops_the_queue():

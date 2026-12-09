@@ -352,8 +352,8 @@ def test_context_only_goes_to_talk_clauses():
     router.route("make a new one in there", EMPTY, CATALOG, talk=True, via="talk")
     assert tier1.befores == ["absent", ("open notepad: Opened Notepad",)]
     # his answer to the model's question goes back with the same context
-    routed = router.route("open the thing", EMPTY, CATALOG, talk=True, via="talk")
-    router.settle(routed, "open the thing", EMPTY, CATALOG, Asker(choose=1), via="talk")
+    routed = router.route("open the notepad thing i had", EMPTY, CATALOG, talk=True, via="talk")
+    router.settle(routed, "open the notepad thing i had", EMPTY, CATALOG, Asker(choose=1), via="talk")
     assert tier1.befores[2:] == [("open notepad: Opened Notepad",)] * 2
     router.forget_talk()
     assert router.before == ()
@@ -440,3 +440,21 @@ def test_a_statement_in_a_talk_is_flagged_to_the_model():
     talk("can you open the weather", request=True, router=router)
     router.route("the weather is nice today", EMPTY, CATALOG, talk=True, via="key", request=False)
     assert [e.get("statement") for e in tier1.extras] == [True, None, None]
+
+
+
+def test_in_a_talk_the_model_never_asks_about_a_clause_that_names_nothing_it_knows():
+    pass_which = {"kind": "clarify", "steps": [], "confidence": 0.3, "question": "Pass which one?",
+                  "choices": ["Google Chrome", "Notepad"]}
+    assert talk("can you pass me that", pass_which).quiet
+    named = talk("can you put notepad up", QUESTION)
+    assert named.plan.kind == "clarify" and not named.quiet  # he named an app: the question stands
+    keyed = Router(FakeTier1(pass_which)).route("can you pass me that", EMPTY, CATALOG, talk=True, via="key")
+    assert keyed.plan.kind == "clarify"  # held for it: asked
+
+
+def test_in_a_talk_a_sound_alike_guess_about_nothing_named_is_dropped():
+    guess = talk("can you sort these out", IGNORE)
+    assert guess.plan is None and guess.quiet
+    keyed = Router(FakeTier1(IGNORE)).route("can you sort these out", EMPTY, CATALOG, talk=True, via="key")
+    assert keyed.plan.kind == "clarify" and keyed.plan.guess

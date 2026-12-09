@@ -213,6 +213,7 @@ class BrainProgress:
 
     state: str
     why: str = ""
+    choices: tuple[str, ...] = ()  # clarify: the choices on screen (the state machine lets other words move on)
 
 
 BRAIN_OFFLINE = "Brain offline: simple commands still work"

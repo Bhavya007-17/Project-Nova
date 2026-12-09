@@ -96,6 +96,7 @@ def test_clarify_answers():
     index, seen = ask("choose", "Open which one?", choices, answers=[AnswerHeard(1, "nope", 1.0)])
     assert index is None and seen[-1] == BrainProgress("idle", "Cancelled")
     assert Asking("clarify", "Open which one?", choices) in seen
+    assert BrainProgress("clarify", choices=choices) in seen  # the state machine knows what picks (fix F3)
 
 
 def test_open_question_takes_whatever_he_says():

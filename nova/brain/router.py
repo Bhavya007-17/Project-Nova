@@ -20,6 +20,7 @@ from ..events import BRAIN_OFFLINE
 from ..gate import WakeName, is_stop
 from . import tier0
 from .plan import Plan, Step
+from .prompt import relevant_apps
 from .tier1 import Seen, Thought, Tier1
 from .validate import check_llm, echoes
 
@@ -152,13 +153,15 @@ class Router:
         routed = self._route(text, ctx, catalog, strict=strict, via=via, running=running, tier1_only=tier1_only)
         if via != "talk" or routed.cancelled or routed.quiet:
             return routed
-        return self._talk_clause(routed, text, request)
+        return self._talk_clause(routed, text, request, catalog, running)
 
-    def _talk_clause(self, routed: Routed, text: str, request: bool) -> Routed:
+    def _talk_clause(self, routed: Routed, text: str, request: bool, catalog: Catalog,
+                     running: frozenset[str]) -> Routed:
         """A talk-session clause (fix F3). He talks freely between commands, so what isn't one shows nothing: no
         "didn't get that", no question about chatter, no typing back what he just said, no closing the talk on the
-        model's word (only Tier 0's closing phrases close it). A real failure is still said: the brain offline (once
-        a session), and for a clause worded as a request the model failing or an app that isn't here."""
+        model's word (only Tier 0's closing phrases close it), no question from the model or a sound-alike guess about
+        a clause that names no app or site Nova knows. A real failure is still said: the brain offline (once a
+        session), and for a clause worded as a request the model failing or an app that isn't here."""
         quiet = replace(routed, plan=None, quiet=True)
         plan = routed.plan
         if plan is None:
@@ -168,6 +171,8 @@ class Router:
             return routed if request and routed.failure else quiet
         if plan.kind == "clarify" and not request:
             return quiet  # said in passing, not asked ("notepad would be handy")
+        if plan.kind == "clarify" and (plan.guess or not plan.options) and not relevant_apps(text, catalog, running):
+            return quiet  # asked of someone else ("can you pass me that")
         steps = [s for p in (plan, *plan.options) for s in p.steps]
         if routed.tier == "1" and any(s.action == "listening" and s.get("op") == "end_session" for s in steps):
             return quiet

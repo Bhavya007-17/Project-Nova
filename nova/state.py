@@ -19,6 +19,7 @@ from __future__ import annotations
 import enum
 from dataclasses import dataclass, replace
 
+from .brain.answers import pick, yes_no
 from .clauses import split as split_clauses
 from .dictation.rules import split_stop
 from .gate import Addressing, Decision, Env, decide, is_stop, steers, strip_wake
@@ -52,6 +53,7 @@ HEARD_WAIT_S = 10.0  # speech ended but no final (or no answer from the brain)
 WARM_WAIT_S = 200.0
 CONFIRM_S = 15.0  # SPEC §6: 15 s without an answer = cancel
 CLARIFY_S = 20.0
+TALK_CLARIFY_S = 8.0  # a Clarify inside a talk: he talks on, so an unanswered question goes sooner (fix F3)
 CLAIM_S = 1.0  # speech that started at most this long before a key press belongs to the key session
 DICTATION_SILENCE_S = 10.0  # SPEC §11: dictation ends after this long without speech
 ANSWER_MIN_S = 0.4  # a spoken answer is at least this long (speech-to-text invents "yeah" on tiny clips)
@@ -147,6 +149,7 @@ class Progress:
     state: State
     at: float
     why: str = ""
+    choices: tuple[str, ...] = ()  # Clarify: what picks an answer (none: an open question)
 
 
 @dataclass(frozen=True)
@@ -366,6 +369,7 @@ class Machine:
     talk: Talk | None = None  # an open talk session
     idle_s: float = TALK_IDLE_S  # a talk closes after this long without a command (the controller sets it)
     talk_command: bool = False  # the running command came from a talk or opened one: no follow-up window after it
+    choices: tuple[str, ...] = ()  # the Clarify on screen: its choices (fix F3: in a talk, other words move on)
 
 
 @dataclass(frozen=True)
@@ -469,6 +473,16 @@ def not_an_answer(m: Machine, utterance: int) -> tuple[str, str] | None:
     if said.ended is None or said.ended - said.started < ANSWER_MIN_S:
         return "answer-short", f"shorter than {round(ANSWER_MIN_S * 1000)} ms"
     return None
+
+
+def _moves_on(m: Machine, text: str) -> bool:
+    """Inside a talk, do these words leave the Clarify on screen behind? Not when they pick a choice, say yes or no,
+    or hold no clause worth running ("hmm"); an open question (no choices) takes whatever he says (fix F3)."""
+    if m.talk is None or m.state is not State.CLARIFY or not m.choices:
+        return False
+    if pick(text, m.choices) is not None or yes_no(text) is not None:
+        return False
+    return any(clause.kind == "command" for clause in split_clauses(text))
 
 
 def addressing(m: Machine, utterance: int, now: float) -> Addressing:
@@ -635,7 +649,9 @@ def _clocked(before: Machine, result: Step, event) -> Step:
         return result
     if talk.since is not None:
         return result
-    if isinstance(event, Progress) and event.state is State.IDLE and before.state is State.THINKING:
+    nothing_ran = (isinstance(event, Progress) and event.state is State.IDLE and before.state is State.THINKING
+                   or before.state is State.CLARIFY and isinstance(event, (Tick, Heard)))  # a question left (F3)
+    if nothing_ran:
         moved, why = replace(talk, since=at, warned=False), "ignored"
     else:
         moved, why = replace(talk, left=m.idle_s, since=at, warned=False), "done"
@@ -911,6 +927,11 @@ def _heard(m: Machine, e: Heard) -> Step:
         if _finishing(m) and _mine(m, e.utterance):
             return _idle(m, "dictation stopped", *typed, Dictation(False, "tap"))
         return Step(m, typed)
+    if m.state in _ASKING and _moves_on(m, e.text):
+        # In a talk a Clarify waits for one of its choices (fix F3): anything else he says is a clause of its own.
+        # The question goes without a word; what waited behind it was said for its answer, so it goes too.
+        gone = _idle(replace(m, queue=()), "dismissed", Cancelled("dismissed"), *_drop(m.queue, "question dismissed"))
+        return _then(gone, lambda m: _heard(m, e))
     if m.state in _ASKING:
         refused = not_an_answer(m, e.utterance)
         if refused is None:
@@ -1045,10 +1066,12 @@ def _progress(m: Machine, e: Progress) -> Step:
             effects = (Dictation(False, e.why or "stopped"),)
         return _idle(m, e.why or "done", *effects)
     wait = _PROGRESS_DEADLINE.get(e.state)
+    if e.state is State.CLARIFY and m.talk is not None:
+        wait = TALK_CLARIFY_S
     effects = (Dictation(True, e.why or "plan"),) if e.state is State.DICTATING else ()
     result = _go(m, e.state, e.why or e.state.value, *effects, session=None,
                  deadline=e.at + wait if wait is not None else None,
-                 asked_at=e.at if e.state in _ASKING else None)
+                 asked_at=e.at if e.state in _ASKING else None, choices=e.choices if e.state is State.CLARIFY else ())
     closes = {State.PASSTHROUGH: "voice mode", State.TEACHING: "teaching"}.get(e.state)
     if closes is not None:  # voice mode and teaching take the mic over: the talk ends
         return _then(result, lambda m: _close_talk(m, e.at, closes, forget_pending=True))
