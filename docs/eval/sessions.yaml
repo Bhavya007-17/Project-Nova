@@ -95,3 +95,69 @@ sessions:
         want: [type see you tomorrow and then goodbye]
       - {say: "lovely, thank you", want: []}
       - {say: "that will be all", want: [listening end_session]}
+
+  # Fix F3: chatter between the commands. Made-up talk (no transcripts): only the commands may run, and nothing
+  # may be asked.
+  - name: friend over
+    note: talking to a friend in the room between commands, one line worded like a request to them
+    screen: {front: Google Chrome, open: [Google Chrome, Claude]}
+    lines:
+      - {say: open notepad, want: [open Notepad]}
+      - {say: "yeah I'll be there in like five minutes", want: []}
+      - {say: did you eat already, want: []}
+      - {say: type hello world, want: [type hello world]}
+      - {say: can you pass me that, want: []}
+      - say: make it full screen
+        want: [window maximize|fullscreen Notepad || window maximize|fullscreen active]
+      - {say: "no, the blue one, the blue one", want: []}
+      - {say: "thanks, that's all", want: [listening end_session]}
+
+  - name: reading aloud
+    note: he reads a passage out loud and goes straight on to a command (it waits behind the reading)
+    pause_ms: 400
+    lines:
+      - {say: open the calculator, want: [open Calculator]}
+      - {say: The committee will meet on Thursday to review the budget proposals for next year, want: []}
+      - {say: and every member is asked to bring their own notes, want: []}
+      - {say: switch to chrome, want: [open Google Chrome]}
+      - {say: "Chapter three. The river was wider than anyone had expected", want: []}
+      - {say: new tab, want: [tab new]}
+      - {say: "okay, that's all", want: [listening end_session]}
+
+  - name: half sentences
+    note: sentences he starts and drops, between commands
+    lines:
+      - {say: so what I was going to, want: []}
+      - {say: "the thing is, when you", want: []}
+      - {say: open file explorer, want: [open File Explorer]}
+      - {say: but then again maybe not, want: []}
+      - say: minimize it
+        want: [window minimize File Explorer || window minimize active]
+      - {say: "okay, where was I", want: []}
+      - {say: turn the volume up, want: [volume up]}
+      - {say: we're done, want: [listening end_session]}
+
+  - name: asking a person
+    note: requests worded for someone else in the room; only Nova's commands run
+    lines:
+      - {say: open spotify, want: [open Spotify]}
+      - {say: could you grab the charger from the kitchen, want: []}
+      - {say: snap it to the right, want: [window snap_right Spotify || window snap_right active]}
+      - {say: can you hold this for a second, want: []}
+      - {say: would you mind if I sit here, want: []}
+      - {say: open notepad, want: [open Notepad]}
+      - {say: "thank you, that's all", want: [listening end_session]}
+
+  - name: phone call
+    note: one side of a phone call between commands
+    screen: {front: Google Chrome, open: [Google Chrome, Claude, Word]}
+    lines:
+      - {say: switch to word, want: [open Word]}
+      - {say: "hey mom, yeah I'm just working on homework", want: []}
+      - {say: "no I didn't forget, I'll call grandma tonight", want: []}
+      - say: snap it to the left
+        want: [window snap_left Word || window snap_left active]
+      - {say: "uh huh, okay, sounds good", want: []}
+      - {say: launch the calculator, want: [open Calculator]}
+      - {say: "okay, talk to you later", want: []}
+      - {say: "that will be all", want: [listening end_session]}
