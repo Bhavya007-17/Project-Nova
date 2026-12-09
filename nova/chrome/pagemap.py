@@ -14,10 +14,12 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from itertools import pairwise
 from typing import Any
 
 from rapidfuzz import fuzz
 
+from .. import spoken
 from ..brain.risk import risky_label
 
 ONE_AT = 70.0  # click without asking from here up...
@@ -60,8 +62,10 @@ _ROLE_WORDS = {
     "heading": frozenset({"heading"}), "title": frozenset({"heading"}), "icon": frozenset(), "image": frozenset(),
 }
 _SECTION_ROLES = frozenset({"heading", "region", "section", "navigation", "complementary", "main", "article", "form"})
+# words() writes "first" as "1st" (spoken.digits); "second" stays a word right after a number ("30 second")
 _ORDINALS = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "fourth": 3, "4th": 3, "fifth": 4,
-             "5th": 4, "sixth": 5, "seventh": 6, "eighth": 7, "ninth": 8, "tenth": 9, "last": -1}
+             "5th": 4, "sixth": 5, "6th": 5, "seventh": 6, "7th": 6, "eighth": 7, "8th": 7, "ninth": 8, "9th": 8,
+             "tenth": 9, "10th": 9, "last": -1}
 _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 _ANY_DATE = re.compile(r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.? \d{1,2}\b|\b\d{1,2}/\d{1,2}\b"
@@ -135,7 +139,9 @@ class PageView:
 
 
 def words(text: str) -> list[str]:
-    return _WORD.findall(text.lower().replace("'", "").replace("’", ""))
+    """Lower case words, punctuation gone, spoken numbers as digits ("Forty hours?" -> ["40", "hours"]): the same
+    on his side and the page's."""
+    return spoken.digits(_WORD.findall(text.lower().replace("'", "").replace("’", "")))
 
 
 @dataclass(frozen=True)
@@ -168,7 +174,10 @@ def _days(said: Sequence[str], now: datetime) -> tuple[date, ...]:
     return tuple(dict.fromkeys(out))
 
 
-def parse(description: str, vocabulary: frozenset[str], now: datetime | None = None) -> Query:
+def parse(description: str, vocabulary: frozenset[str], now: datetime | None = None,
+          pairs: frozenset[tuple[str, str]] = frozenset()) -> Query:
+    """``pairs``: words side by side in an element name. An ordinal followed by the word it precedes in a name is
+    part of that name ("first place" = "1st place", "first name"), not a place in page order ("the first video")."""
     said = words(description)
     roles: set[str] = set()
     ordinal = None
@@ -177,8 +186,9 @@ def parse(description: str, vocabulary: frozenset[str], now: datetime | None = N
     days = _days(said, now or datetime.now())
     date_words = {"today", "todays", "tonight", "tonights", "tomorrow", "tomorrows", *_WEEKDAYS,
                   *(d + "s" for d in _WEEKDAYS)}
-    for w in said:
-        if w in _ORDINALS and ordinal is None:
+    for i, w in enumerate(said):
+        named = i + 1 < len(said) and (w, said[i + 1]) in pairs
+        if w in _ORDINALS and ordinal is None and not named:
             ordinal = _ORDINALS[w]
             continue
         if w in _ROLE_WORDS:
@@ -215,6 +225,10 @@ def _date_hit(text: str, days: Sequence[date], now: datetime) -> bool:
     return False
 
 
+def _has_digit(word: str) -> bool:
+    return any(ch.isdigit() for ch in word)  # "10th" is not a near spelling of "100th"
+
+
 def _match(word: str, candidates: Sequence[str]) -> float:
     """How well one of his words matches the best of some element words: 1 exact, .9 plural / prefix / synonym,
     .8 a near spelling."""
@@ -224,7 +238,7 @@ def _match(word: str, candidates: Sequence[str]) -> float:
             return 1.0
         if (word.rstrip("s") == c.rstrip("s")) or (len(word) >= 4 and c.startswith(word)) or c in _SYNONYMS.get(word, ()):
             best = max(best, 0.9)
-        elif len(word) >= 4 and len(c) >= 4 and not word.isdigit() and fuzz.ratio(word, c) >= 80:
+        elif len(word) >= 4 and len(c) >= 4 and not _has_digit(word) and not _has_digit(c) and fuzz.ratio(word, c) >= 80:
             best = max(best, 0.8)
     return best
 
@@ -250,8 +264,10 @@ def rank(elements: Sequence[Element], description: str, *, now: datetime | None 
     section (headings and sections preferred: scroll_to). ``viewport`` (w, h): "up top" / "at the bottom" / "on the
     left" prefer what is there on screen."""
     now = now or datetime.now()
-    vocabulary = frozenset(w for e in elements for w in words(e.name))
-    query = parse(description, vocabulary, now)
+    named = [words(e.name) for e in elements]
+    vocabulary = frozenset(w for ws in named for w in ws)
+    pairs = frozenset(pair for ws in named for pair in pairwise(ws))
+    query = parse(description, vocabulary, now, pairs)
     out: list[Scored] = []
     for index, e in enumerate(elements):
         if kind == "fill" and (not e.editable or e.secret):

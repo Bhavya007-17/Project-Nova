@@ -10,6 +10,8 @@ import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 
+from .. import spoken
+
 MAX_TAGS = 99
 MIN_LOGICAL_PX = 8
 MAX_SCREEN_SHARE = 0.25
@@ -107,15 +109,22 @@ def role_matches(want: str, have: str) -> bool:
     return any(word in have for word in _ROLE_SYNONYMS.get(want, (want,)))
 
 
+def name_key(text: str) -> str:
+    """``normalize`` with spoken numbers as digits ("Forty hours" -> "40 hours", "first place" -> "1st place"): how a
+    name compares with what he said. Not for tag answers: parse_number reads its own words and sound-alikes."""
+    return spoken.key(normalize(text))
+
+
 def name_score(query: str, name: str) -> int:
-    """4 exact, 3 starts with, 2 whole words, 1 contains, 0 no match (both sides normalized)."""
-    q, n = normalize(query), normalize(name)
+    """4 exact, 3 starts with, 2 whole words, 1 contains, 0 no match (both sides normalized, numbers as digits)."""
+    q, n = name_key(query), name_key(name)
     if not q or not n:
         return 0
     if n == q:
         return 4
     if n.startswith(q + " ") or n.startswith(q):
-        return 3 if n.startswith(q + " ") or len(q) >= 3 else 0
+        cut_number = q[-1].isdigit() and n[len(q)].isdigit()  # "episode 3" is not the start of "Episode 30"
+        return 3 if n.startswith(q + " ") or (len(q) >= 3 and not cut_number) else 0
     if re.search(rf"(^|\s){re.escape(q)}(\s|$)", n):
         return 2
     return 1 if len(q) >= 3 and q in n else 0
@@ -148,10 +157,10 @@ BUTTON_WORDS = 4  # a bare button name ("don't save", "OK", "replace the file") 
 def button_named(said: str, targets: Sequence[Target]) -> str | None:
     """The one button named exactly what he said ("don't save" -> "Don't save"), else None: a bare dialog answer,
     told from everything else without the LLM. Only the whole name counts, and only one button."""
-    want = normalize(said)
+    want = name_key(said)
     if not want or len(want.split()) > BUTTON_WORDS:
         return None
-    hits = _drop_nested([t for t in targets if role_matches("button", t.role) and normalize(t.name) == want])
+    hits = _drop_nested([t for t in targets if role_matches("button", t.role) and name_key(t.name) == want])
     return hits[0].name if len(hits) == 1 else None
 
 

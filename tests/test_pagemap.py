@@ -2,6 +2,8 @@
 
 from datetime import datetime
 
+import pytest
+
 from nova.chrome.pagemap import Element, PageView, decide, llm_rows, points_at_page, rank, wants_sections
 
 NOW = datetime(2026, 11, 4, 15, 0)  # a Wednesday
@@ -181,3 +183,46 @@ def test_where_on_screen_picks_between_twins():
     back = (el("1", "Back to top", box=(10, 700, 80, 20)), el("2", "Home", box=(10, 10, 80, 20)))
     assert decide(rank(back, "back to top", now=NOW, viewport=screen)).best.id == "1"  # "top" is its name here
     assert PageView.of({"viewport": [1200, 800], "elements": []}).viewport == (1200, 800)
+
+
+# --- spoken numbers (fix F4): made-up names ------------------------------------------------------------------------
+
+SHOWS = (
+    el("n:1", "Shows"),
+    el("n:2", "40 hours of rain sounds", role="link"),
+    el("n:3", "4 hours of rain sounds", role="link"),
+    el("n:4", "Episode 30", role="link"),
+    el("n:5", "Episode 3", role="link"),
+    el("n:6", "2nd place", role="link"),
+    el("n:7", "1st place", role="link"),
+    el("n:8", "21st century songs", role="link"),
+    el("n:9", "Route 44", role="link"),
+)
+
+
+@pytest.mark.parametrize(("said", "picked"), [
+    ("forty hours", "n:2"),
+    ("forty hours?", "n:2"),
+    ("four hours.", "n:3"),
+    ("episode three", "n:5"),
+    ("episode thirty", "n:4"),
+    ("first place", "n:7"),
+    ("second place", "n:6"),
+    ("twenty first century", "n:8"),
+    ("route forty four", "n:9"),
+    ("route forty-four", "n:9"),
+])
+def test_spoken_numbers_match_written_ones(said, picked):
+    found = decide(rank(SHOWS, said, now=NOW))
+    assert (found.kind, found.best.id) == ("one", picked)
+
+
+def test_an_ordinal_still_counts_in_page_order_unless_a_name_says_it():
+    videos = (el("v:1", "Rain sounds"), el("v:2", "Lofi beats"), el("v:3", "Jazz piano"))
+    assert decide(rank(videos, "the first one", now=NOW)).best.id == "v:1"
+    assert decide(rank(videos, "the second link", now=NOW)).best.id == "v:2"
+    assert decide(rank(videos, "the 3rd link", now=NOW)).best.id == "v:3"
+    assert decide(rank((*videos, el("v:4", "Chess"), el("v:5", "Chill"), el("v:6", "Ambient")), "the sixth link",
+                       now=NOW)).best.id == "v:6"
+    form = (el("f:1", "Email", role="textbox", editable=True), el("f:2", "First name", role="textbox", editable=True))
+    assert decide(rank(form, "first name", now=NOW)).best.id == "f:2"
