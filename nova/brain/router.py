@@ -16,11 +16,12 @@ from typing import Any, Protocol
 
 from ..actions.catalog import Catalog
 from ..actions.marks import parse_number
+from ..events import BRAIN_OFFLINE
 from ..gate import WakeName, is_stop
 from . import tier0
 from .plan import Plan, Step
 from .tier1 import Seen, Thought, Tier1
-from .validate import check_llm
+from .validate import check_llm, echoes
 
 MAX_REPLANS = 2
 # Not addressed by name or key: "not a command" stays silent. "talk": a talk-session clause (SPEC §5) — he talks
@@ -29,6 +30,7 @@ _QUIET_VIA = frozenset({"follow-up", "always", "talk"})
 MAX_BEFORE = 5  # a talk session's last executed steps Tier 1 sees, so "there", "it", "this new note" resolve
 _NO_WAKE = WakeName.of("", enabled=False)  # the gate already took the name off
 _BEFORE_CHARS = 60  # each one: short enough that five cost ~75 tokens
+_PAYLOADS = {"type_text": "text", "web_search": "query"}  # steps that carry his words
 
 
 class Skills(Protocol):
@@ -66,6 +68,7 @@ class Routed:
     quiet: bool = False  # not a command and he didn't address Nova: no island message
     cancelled: bool = False
     page_ms: float | None = None  # the page map Tier 1 was shown (None = none fetched)
+    failure: bool = False  # no plan for a real reason (the model failed, an app he named isn't here): said in a talk
 
 
 @dataclass(frozen=True)
@@ -104,6 +107,8 @@ class Router:
         # Nova's own short result, never page text (SPEC §14). Read and changed on the brain thread only.
         self._before: tuple[str, ...] = ()
         self._context: tuple[str, ...] = ()  # what the model was shown for this command (a re-plan keeps it)
+        self._statement = False  # this command is a talk clause said as a statement: the model is told (fix F3)
+        self._offline_said = False  # this talk session has said the brain is offline (fix F3: once a session)
 
     def _steer(self, text: str) -> Step | None:
         """ "seven" while numbers show, "stop" while steady scrolling runs (prompt 07c §2, §4)."""
@@ -134,6 +139,7 @@ class Router:
         """A talk session opened: it starts with nothing to point at (clauses of the last one have all run)."""
         self._before = ()
         self._context = ()
+        self._offline_said = False
 
     def route(self, text: str, ctx: Any, catalog: Catalog, *, strict: bool = False, via: str = "key",
               running: frozenset[str] = frozenset(), tier1_only: bool = False, talk: bool = False,
@@ -142,12 +148,31 @@ class Router:
         of a talk session (Tier 1 sees the session's last steps); ``request``: worded as one (verb first or a polite
         frame) — a session clause that isn't one and that Nova isn't sure about is dropped quietly."""
         self._context = self._before if talk else ()
+        self._statement = via == "talk" and not request
         routed = self._route(text, ctx, catalog, strict=strict, via=via, running=running, tier1_only=tier1_only)
-        if routed.cancelled or routed.quiet or via != "talk" or request:
+        if via != "talk" or routed.cancelled or routed.quiet:
             return routed
-        if routed.plan is None or routed.plan.kind == "clarify":
-            # Said in passing, not asked ("notepad would be handy"): no question, nothing in the island (07b).
-            return replace(routed, plan=None, quiet=True)
+        return self._talk_clause(routed, text, request)
+
+    def _talk_clause(self, routed: Routed, text: str, request: bool) -> Routed:
+        """A talk-session clause (fix F3). He talks freely between commands, so what isn't one shows nothing: no
+        "didn't get that", no question about chatter, no typing back what he just said, no closing the talk on the
+        model's word (only Tier 0's closing phrases close it). A real failure is still said: the brain offline (once
+        a session), and for a clause worded as a request the model failing or an app that isn't here."""
+        quiet = replace(routed, plan=None, quiet=True)
+        plan = routed.plan
+        if plan is None:
+            if routed.thought is not None and routed.thought.error == BRAIN_OFFLINE:
+                said, self._offline_said = self._offline_said, True
+                return quiet if said else routed
+            return routed if request and routed.failure else quiet
+        if plan.kind == "clarify" and not request:
+            return quiet  # said in passing, not asked ("notepad would be handy")
+        steps = [s for p in (plan, *plan.options) for s in p.steps]
+        if routed.tier == "1" and any(s.action == "listening" and s.get("op") == "end_session" for s in steps):
+            return quiet
+        if any(s.action in _PAYLOADS and echoes(text, str(s.get(_PAYLOADS[s.action]) or "")) for s in steps):
+            return quiet
         return routed
 
     def _route(self, text: str, ctx: Any, catalog: Catalog, *, strict: bool, via: str, running: frozenset[str],
@@ -190,8 +215,7 @@ class Router:
         if self._tier1 is None:
             return Routed(None, "none", didnt_get(text), parse_ms=parse_ms, page_ms=page_ms)
         routed = self._ask_model(text, ctx, catalog, running, via, page_ready=True)
-        return Routed(routed.plan, routed.tier, routed.note, routed.kind, routed.thought, parse_ms, routed.quiet,
-                      routed.cancelled, page_ms)
+        return replace(routed, parse_ms=parse_ms, page_ms=page_ms)
 
     def _ask_model(self, text: str, ctx: Any, catalog: Catalog, running: frozenset[str], via: str,
                    asked: str | None = None, answer: str | None = None, page_ready: bool = False) -> Routed:
@@ -204,18 +228,20 @@ class Router:
         extra: dict[str, Any] = {"page": shown.rows()} if shown is not None else {}
         if self._context:
             extra["before"] = self._context
+        if self._statement and asked is None:
+            extra["statement"] = True
         thought = self._tier1.think(text, Seen.of(ctx), catalog, asked=asked, answer=answer, **extra)
         if thought.cancelled:
             return Routed(None, "1", "Cancelled", thought=thought, cancelled=True, page_ms=page_ms)
         if thought.data is None:
-            return Routed(None, "1", thought.error or didnt_get(text), thought=thought, page_ms=page_ms)
+            return Routed(None, "1", thought.error or didnt_get(text), thought=thought, page_ms=page_ms, failure=True)
         checked = check_llm(thought.data, text, catalog, running=running,
                             page=shown.scored if shown is not None else None)
         if checked.plan is not None:
             return Routed(checked.plan, "1", kind=checked.kind, thought=thought, page_ms=page_ms)
         note = checked.problem or _KIND_NOTES.get(checked.kind) or didnt_get(text)
         quiet = checked.kind == "ignore" and via in _QUIET_VIA
-        return Routed(None, "1", note, checked.kind, thought, quiet=quiet, page_ms=page_ms)
+        return Routed(None, "1", note, checked.kind, thought, quiet=quiet, page_ms=page_ms, failure=checked.missing)
 
     def settle(self, routed: Routed, text: str, ctx: Any, catalog: Catalog, asker: Asker, *, via: str = "key",
                running: frozenset[str] = frozenset(),

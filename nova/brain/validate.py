@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 
 from rapidfuzz import fuzz
 
+from .. import clauses
 from ..actions.catalog import Catalog, Match, Target, short_name, words_of
 from ..chrome import canvas
 from .plan import CANVAS_RANGES, KINDS, Plan, PlanError, Step, check, dictate_after_docs, step
@@ -51,6 +52,7 @@ class Checked:
     plan: Plan | None
     kind: str = ""  # what the model said: act | clarify | handoff | dictate | teach | ignore
     problem: str = ""  # plain words: why there's no plan
+    missing: bool = False  # the problem is an app or window he named that isn't here: said even in a talk (fix F3)
 
 
 # --- payloads ---------------------------------------------------------------------------------------------------
@@ -86,6 +88,14 @@ def span(said: str, value: str) -> str | None:
         return None
     _, i, size = best
     return said[have[i][1] : have[i + size - 1][2]]
+
+
+def echoes(said: str, value: str) -> bool:
+    """``value`` is everything he said (leading discourse and politeness aside), so nothing in ``said`` asked for
+    it to be typed or searched: "type hey there" asks, "hey there" alone doesn't (fix F3)."""
+    asked = [w for w, _, _ in _tokens(clauses.strip(said))]
+    copied = {w for w, _, _ in _tokens(value)}
+    return bool(asked) and all(w in copied for w in asked)
 
 
 # --- entities ---------------------------------------------------------------------------------------------------
@@ -156,6 +166,10 @@ class _Ask:
         self.make = make
 
 
+class _Missing(str):
+    """Why a step can't run: an app or window he named that isn't on this laptop. A real failure (fix F3)."""
+
+
 class _Unsure:
     """A step that's fine to run once he says yes (a site he didn't name)."""
 
@@ -170,7 +184,7 @@ def _app_step(action: str, args: Mapping[str, Any], catalog: Catalog, running: f
     name = args.get("app")
     found = _target(name, catalog, running, apps_only=action == "close_app")
     if found is None:
-        return f"I can't find {str(name or 'that app').strip()} on this laptop."
+        return _Missing(f"I can't find {str(name or 'that app').strip()} on this laptop.")
     if isinstance(found, tuple):
         return _Ask(found, _VERBS[action], lambda t: _open(action, t))
     return _open(action, found)
@@ -192,7 +206,7 @@ def _window_step(args: Mapping[str, Any], catalog: Catalog, running: frozenset[s
         return step("window", op=op, target=ACTIVE, **extra)
     found = _target(name, catalog, running, apps_only=True)
     if found is None:
-        return f"I can't find {name.strip()} on this laptop."
+        return _Missing(f"I can't find {name.strip()} on this laptop.")
     if isinstance(found, tuple):
         return _Ask(found, _VERBS["window"], lambda t: step("window", op=op, target=t.name, **extra))
     return step("window", op=op, target=found.name, **extra)
@@ -357,7 +371,7 @@ def _act(data: Mapping[str, Any], said: str, catalog: Catalog, running: frozense
             return Checked(None, "act", "The plan didn't make sense.")
         made = _fix(raw["action"], {k: v for k, v in raw.items() if k != "action"}, said, catalog, running, page)
         if isinstance(made, str):
-            return Checked(None, "act", made)
+            return Checked(None, "act", str(made), missing=isinstance(made, _Missing))
         if isinstance(made, _Ask):
             if ask is not None:
                 return Checked(None, "act", "I'm not sure which apps you mean.")

@@ -280,6 +280,7 @@ def handle(
         "plan": [s.to_dict() for s in ran.steps] if ran else [],
         "ok": bool(result and result.ok) or bool(plan is not None and plan.kind == "handoff"),
         "cancelled": bool(settled.cancelled or (result and result.cancelled)),
+        "skipped": plan is None and settled.quiet and not settled.cancelled,  # not a command: nothing shown (F3)
         "asked": settled.asked or (result.asked if result else ""),
         "detail": detail,
         "parse_ms": routed.parse_ms,

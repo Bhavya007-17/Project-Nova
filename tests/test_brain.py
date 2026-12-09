@@ -338,6 +338,22 @@ def test_not_a_command_in_the_follow_up_window_stays_quiet():
     assert events == [CommandFinished(False, "That didn't sound like a command for me.")]
 
 
+
+def test_a_skipped_talk_clause_shows_nothing_and_the_trace_says_skipped():
+    from test_router import FakeTier1
+
+    from nova.brain.router import Router
+
+    teach = {"kind": "teach", "steps": [], "confidence": 0.8}
+    events = []
+    _, record = handle(Command("can you reorganize the desktop icons", utterance=3, via="talk", at=0.0, talk=True),
+                       CATALOG, Executor(FakeHands(), FakeAsker()), router=Router(FakeTier1(teach)),
+                       publish=events.append, snap=lambda catalog: EMPTY)
+    assert events == [BrainProgress("idle", "not a command")] and record["skipped"] is True
+    _, record, events, _ = run_with("can you reorganize the desktop icons", teach)
+    assert events == [CommandFinished(False, "I don't know how to do that yet — show me?")]
+    assert record["skipped"] is False
+
 class _SteeredHands:
     def __init__(self):
         self.steered = []
