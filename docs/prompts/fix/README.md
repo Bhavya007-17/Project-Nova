@@ -2,7 +2,7 @@
 
 Nova got slow and stopped hearing him after 07a–07e. `DIAGNOSIS.md` (next to this file) has the measured causes from his laptop's logs, Nov 2–28. These stages fix them before any new feature. Each one fits in one Claude Code session.
 
-**Status (2026-12-02):** F1 is merged (PR #36): the brain runs from Ollama's files on disk, without the Ollama app. PR #37 put talk sessions back on the usual island faces. F1's report left five loose ends, so F1b comes next.
+**Status (2026-12-09):** F1 is merged (PR #36): the brain runs from Ollama's files on disk, without the Ollama app. PR #37 put talk sessions back on the usual island faces. F1b (F1's five loose ends) is built on `fix/f1b-loose-ends`: his settings in `config/settings.local.yaml`, no "warming" for a resident model, cleanup and rewrite gated on the brain status, the status per device, the keep-alive renewed on AC, and the VRAM watch moving the model between GPU and CPU. Next: F1b's live demo and merge, then F2.
 
 ## Bhavya's decisions: settled
 - **Base:** `main` @ `5862457` (F1 + #37). `stage-01a-eval-layout`, `mac_shaashwat_test` and `docs/next-stage-prompts` are parked. Don't merge, cherry-pick or follow them in this track.
