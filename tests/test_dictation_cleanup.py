@@ -296,3 +296,41 @@ def test_a_job_while_the_model_loads_for_tier1_doesnt_load_it_twice():
     gate.set()
     assert tier1_load.wait(2)
     assert len([c for c in client.calls if c[2].get("num_predict") == 1]) == 1
+
+
+# --- the brain's status (fix F1b): offline means rules only, at once ------------------------------------------------
+
+
+class FakeStatus:
+    def __init__(self, offline):
+        self.offline = offline
+
+    def gate(self):
+        from nova.events import BRAIN_OFFLINE
+
+        return BRAIN_OFFLINE if self.offline else None
+
+
+def with_status(client, status):
+    return Cleaner(FakeGovernor(), Llm, lambda: TERMS, client=lambda: client, loader=Loader(client), status=status)
+
+
+def test_an_offline_brain_means_rules_only_and_nothing_loads():
+    client = FakeClient()
+    cleaner = with_status(client, FakeStatus(offline=True))
+    cleaner.warm(block=True)
+    assert not cleaner.ready
+    assert cleaner.start("send it to sam", "") is None
+    assert client.calls == []
+
+
+def test_a_brain_that_goes_offline_after_the_warm_up_stops_cleanup():
+    status = FakeStatus(offline=False)
+    client = FakeClient()
+    cleaner = with_status(client, status)
+    cleaner.warm(block=True)
+    assert cleaner.ready
+    status.offline = True
+    assert not cleaner.ready
+    assert cleaner.start("send it to sam", "") is None
+    assert answers(client) == []

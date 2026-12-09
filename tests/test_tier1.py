@@ -567,6 +567,20 @@ def test_loader_loads_each_model_once_at_a_time():
     assert client.calls[0][3]["timeout"] >= 60  # a cold load can take 15-20 s: its own long deadline
 
 
+def test_a_caller_joining_a_load_hurries_it():
+    gate = threading.Event()
+    client = FakeOllama("qwen35", resident=(), load_gate=gate)
+    hurried = []
+    client.hurry = lambda: hurried.append(True)  # llama-server: a quiet start goes to normal priority (fix F1b)
+    loader = Loader(client)
+    first = loader.load("m:1b", options={"num_ctx": 4096}, keep_alive="10m", prompt="prefix")
+    assert hurried == []  # the load's own start stays as asked
+    loader.load("m:1b", options={"num_ctx": 4096}, keep_alive="10m", prompt="prefix")
+    assert hurried == [True]
+    gate.set()
+    assert first.wait(2)
+
+
 def test_resident_is_false_when_ollama_doesnt_answer():
     class Down(FakeOllama):
         def loaded(self, timeout=2.0):

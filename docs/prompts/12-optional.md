@@ -23,3 +23,9 @@ So Claude desktop, Claude Code or Jarvis can use Nova as hands.
 - A rate limit (about 2 actions a second, 60 a minute). Every call traced with `via: "mcp"`. A chip while a client is connected; a tray item to disconnect.
 - Risk-table rows and injection tests as in Stage 10.
 - Demo, from Claude desktop: "put Chrome on the left and Notepad on the right" works; "type hello into Notepad" asks in the island; saying no gives Claude a refusal it can read.
+
+## C. Integrations Nova runs → Stage 09b
+Local MCP servers in `data/integrations/` with manifest-declared spoken intents are Stage 09b. A service from section A can ship as a 09b integration (a manifest + a small server) once its route — site adapter or approved API — is decided; the risk and token rules above still hold.
+
+## D. Integration scaffolding (idea)
+Some assistants let a model write a new integration and install it. Nova's version: `nova integrations new <name>` writes a folder from a template, and the code is written by Claude through the 09 handoff — never by the local model, never installed without `nova integrations --check` passing and Bhavya saying yes.

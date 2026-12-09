@@ -29,7 +29,7 @@ from .brain.status import Status, on_disk
 from .actions.chrome import Chrome, ChromeHands
 from .brain.tier1 import Tier1
 from .chrome.bridge import Bridge, BridgeInfo
-from .config import ConfigStore
+from .config import ConfigStore, settings_store
 from .dictation.cleanup import Cleaner
 from .dictation.history import History
 from .dictation.session import Dictation
@@ -109,7 +109,7 @@ def brain_parts(catalogs: CatalogStore, *, warming: Callable[[], None] = lambda:
                 one_shot: bool = False) -> tuple[Router, Tier1]:
     """The router with Tier 1 behind it, from settings.yaml (shared with `nova eval`). ``warming``: a request found
     the model cold and waits for it to load. ``one_shot``: see ``one_shot_runtime``."""
-    config = ConfigStore(paths.SETTINGS)
+    config = settings_store()
     config.load()
     runtime = _one_shot(config) if one_shot else (lambda: config.settings.llm.runtime)
     client = connect(config.settings.ollama.url, runtime)
@@ -169,15 +169,15 @@ def main(text: str, *, dry: bool = False, chrome_wait: float = 0.0) -> int:
     bridge = _bridge(chrome_wait)
     chrome = ChromeHands(Chrome(bridge, store.current)) if bridge is not None else None
     trace = TraceLog(paths.LOGS)
-    config = ConfigStore(paths.SETTINGS)
+    config = settings_store()
     config.load()
     vocab = VocabFile(paths.VOCAB)
     cleaner = Cleaner(_tier1.governor, lambda: llm_now(config.settings.llm), lambda: vocab.current().terms,
                       client=lambda: connect(config.settings.ollama.url, _one_shot(config)),
-                      enabled=lambda: config.settings.dictation.cleanup, loader=_tier1.loader)
+                      enabled=lambda: config.settings.dictation.cleanup, loader=_tier1.loader, status=_tier1.status)
     rewriter = Rewriter(_tier1.governor, lambda: llm_now(config.settings.llm),  # selected text rewritten (07e)
                         client=lambda: connect(config.settings.ollama.url, _one_shot(config)),
-                        loader=_tier1.loader)
+                        loader=_tier1.loader, status=_tier1.status)
     history = History(paths.DICTATION_HISTORY)
     dictation = Dictation(None, cleaner, Target(store.current, chrome.chrome if chrome is not None else None),
                           history, trace=trace, rewriter=rewriter)

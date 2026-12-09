@@ -289,14 +289,15 @@ class Cleaner:
 
     def __init__(self, governor: Any, llm: Callable[[], Llm], terms: Callable[[], Sequence[str]], *,
                  client: Callable[[], Any] | None = None, enabled: Callable[[], bool] = lambda: True,
-                 loader: Loader | None = None) -> None:
+                 loader: Loader | None = None, status: Any = None) -> None:
         """``client``: a fresh client per job (cancelling a job aborts only its own request). ``loader``: Tier 1's,
-        so the model is loaded once for both."""
+        so the model is loaded once for both. ``status``: Tier 1's ``Status``: offline = rules only (fix F1b)."""
         self._governor = governor
         self._llm = llm
         self._terms = terms
         self._client = client or (lambda: Ollama(DEFAULT_URL))
         self._enabled = enabled
+        self._status = status
         self._loader = loader or Loader(self._client())
         self._lock = threading.Lock()
         self._ready: Any = None  # the model choice once warm (None = rules only)
@@ -306,7 +307,10 @@ class Cleaner:
 
     @property
     def ready(self) -> bool:
-        return self._ready is not None and self._enabled()
+        return self._ready is not None and self._enabled() and not self._offline()
+
+    def _offline(self) -> bool:
+        return self._status is not None and self._status.offline
 
     @property
     def model(self) -> str:
@@ -349,6 +353,10 @@ class Cleaner:
             if not self._enabled():
                 self._ready = None
                 return
+            if self._offline():
+                self._ready = None
+                _log.info("dictation cleanup: rules only (brain offline)")
+                return
             choice = self._governor.choose(fresh=True)
             if choice.device != "gpu":
                 self._ready = None
@@ -378,9 +386,9 @@ class Cleaner:
                                  prompt=static if dialect.raw else None)
 
     def start(self, text: str, before: str) -> Job | None:
-        """A cleanup job for ``text``, or None when cleanup is off / on the CPU / not warm yet."""
+        """A cleanup job for ``text``, or None when cleanup is off / on the CPU / not warm yet / the brain is offline."""
         choice = self._ready
-        if choice is None or not self._enabled() or not text.strip():
+        if choice is None or not self._enabled() or self._offline() or not text.strip():
             return None
         job = Job(text, before)
         threading.Thread(target=self._run, args=(job, choice), name="nova-cleanup", daemon=True).start()

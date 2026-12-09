@@ -165,7 +165,8 @@ class Governor:
                     and current.model in (llm.gpu_model, llm.cpu_model)):
                 return current
             resident = self._resident(llm.gpu_model) if llm.device == "auto" else False
-            choice = decide(llm, free_gb=self._vram(), need_gb=self.need_gb(llm.gpu_model), resident=resident)
+            choice = self._pulled(llm, decide(llm, free_gb=self._vram(), need_gb=self.need_gb(llm.gpu_model),
+                                              resident=resident))
             if current is not None and current.model != choice.model:
                 self._unload(current.model)
             if choice != current:
@@ -173,6 +174,17 @@ class Governor:
             self._current = choice
             self._fresh_at = now
             return choice
+
+    def _pulled(self, llm: Llm, choice: Choice) -> Choice:
+        """Never a model that isn't in Ollama's store while the other one is (fix F1b): GPU model missing -> the CPU
+        model; CPU model missing -> the GPU model, on the CPU when ``decide`` said the GPU has no room. Neither in the
+        store: the choice stands (Ollama may answer for both, from its own folder). ``llm.device`` set: his choice."""
+        if llm.device != "auto" or llm.gpu_model == llm.cpu_model or self._resolve(choice.model) is not None:
+            return choice
+        other = llm.cpu_model if choice.model == llm.gpu_model else llm.gpu_model
+        if self._resolve(other) is None:
+            return choice
+        return Choice(other, choice.device if other == llm.gpu_model else "cpu", f"{choice.model} isn't pulled")
 
     def _unload(self, model: str) -> None:
         try:
@@ -189,7 +201,7 @@ class Governor:
             current = self._current
             if current is None or current.device != "gpu" or self._clock() - self._active_at < IDLE_S:
                 return False
-            free = self._vram()
+            free = self._free(llm)
             if free is None or free >= llm.headroom_gb or not self._resident(current.model):
                 return False
             self._unload(current.model)
@@ -198,6 +210,29 @@ class Governor:
         _log.info("GPU needed elsewhere: unloaded %s (%.1f GB free < %.1f GB headroom)", current.model, free,
                   llm.headroom_gb)
         return True
+
+    def gpu_room(self) -> bool:
+        """VRAM watch (fix F1b): a model runs on the CPU for want of VRAM (the CPU model, or the GPU model when the
+        CPU one isn't pulled), it is loaded, and the GPU model would fit now with ``headroom_gb`` to spare (and is
+        pulled). Never with ``llm.device`` set."""
+        llm = self._settings()
+        with self._lock:
+            current = self._current
+            if (llm.device != "auto" or current is None or current.device != "cpu"
+                    or current.model not in (llm.gpu_model, llm.cpu_model)):
+                return False
+            choice = self._pulled(llm, decide(llm, free_gb=self._free(llm), need_gb=self.need_gb(llm.gpu_model)))
+            if choice.device != "gpu":
+                return False
+            try:
+                rows = self._client.loaded()
+            except Exception:  # noqa: BLE001
+                return False
+            return any(row.name == current.model for row in rows)
+
+    def _free(self, llm: Llm) -> float | None:
+        """Free VRAM as ``decide`` sees it: ``simulate_free_vram_gb`` when set."""
+        return llm.simulate_free_vram_gb if llm.simulate_free_vram_gb is not None else self._vram()
 
     def close(self) -> None:
         """Nova is quitting: free the memory now instead of after keep_alive."""

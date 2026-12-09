@@ -1,22 +1,28 @@
 # Fix F5: the live gate
 
-**Read:** CLAUDE.md, SPEC §16; AGENTS.md (status table); README.md; `DIAGNOSIS.md` cause 9. Needs F1–F4 merged.
+**Read:** CLAUDE.md, SPEC §16; AGENTS.md (status table); README.md; `DIAGNOSIS.md` cause 9. Needs F1b–F4 merged.
 **Goal:** prove on his laptop that Nova works all day before calling it fixed. Make the docs say what's true, and leave a tag to roll back to. No stage merges again without its live demo.
 **Branch:** `fix/f5-gate` from `origin/main`.
 
 Why this stage exists:
 - 07c, 07d and 07e were merged on Nov 24 with their live demos still open (AGENTS.md status).
 - 07d's own task eval was 48.5 % of steps against a 90 % target.
-- He hasn't had a working session since Nov 24.
+- F1 (#36) and #37 were merged on Dec 2 by admin bypass. In his log, F1's demo lines 1–2 passed ("get canvas up" 1.15 s, full screen 383 ms); the Fusion line wasn't reported.
+- He hadn't had a working session from Nov 24 until F1.
 
-## What is already there (main @ 5299600 + F1–F4; find things by name)
+## What is already there (main after F4; find things by name)
 - `nova latency` (`nova/latency.py`): p50/p95 per command type over all of `logs/traces.jsonl`. There's no time filter and no budget check.
 - SPEC §16 is the budget table, as prose.
 - The health line comes from F2. Click rungs come from F4.
-- AGENTS.md status and README numbers still describe 07e as of Nov 24.
+- **Docs as of Dec 2:**
+  - AGENTS.md status still describes 07c–07e as of Nov 24, plus #37's note on 07b. There are no fix-track rows.
+  - GOTCHAS has F1's facts; DEPS has Ollama 0.40.19's numbers.
+  - SPEC §7.4 still says `keep_alive` 10m and `num_ctx` 4096 (it's 6144). Neither §7.4 nor §15 mentions the store, `plugged` or the VRAM watch.
+  - `docs/prompts/README.md` lists the fix track and stages 07f / 09b (2026-12-02).
+- Nova starts at login from F1b's Startup shortcut.
 
 ## Decided: build it this way
-1. **Budgets as data.** `config/latency_budgets.yaml` holds SPEC §16 as p95 per path. It's tracked in git, not part of his local settings.
+1. **Budgets as data.** `config/latency_budgets.yaml` holds SPEC §16 as p95 per path. It's tracked in git, not part of his settings.
    - `nova latency --since <time> --check` prints the table and exits non-zero when a path with ≥ 5 samples is over its p95 budget.
    - SPEC §16 points to the file.
 2. **The soak: 30 min,** plugged in, his settings. A podcast or video plays through the speakers the whole time, and he works normally. Every ~5 min he gives one "Nova, …" command.
@@ -25,7 +31,7 @@ Why this stage exists:
      - RSS growth ≤ 50 MB;
      - decode-s per minute at F2's level;
      - 0 actions without a trigger (from the traces).
-3. **The live script (~12 min, Bhavya).** Mostly "Nova, …"; lines 1, 4, 9, 11 and 14 use a key hold instead. Pass/fail per line and latency from the traces, compared with the budgets. No transcripts in the report.
+3. **The live script (~12 min, Bhavya).** Mostly "Nova, …"; lines 1, 4, 9, 11 and 14 use a key hold instead (a hold opens a session since F3). Pass/fail per line and latency from the traces, compared with the budgets. No transcripts in the report.
    - **Core:**
      1. open Chrome
      2. open YouTube
@@ -53,20 +59,22 @@ Why this stage exists:
    - **Gate:**
      - core: 15/15;
      - extras: each one works, or is listed under "Doesn't yet" with its cause;
-     - `--check` green for the session.
+     - `--check` green for the session;
+     - `uv run pytest` green on his laptop and on CI.
 4. **Docs say what's true:**
-   - AGENTS.md: status rows for 07c–07e (this script's results) and F1–F5.
+   - AGENTS.md: status rows for 07c–07e (this script's results) and one row for the fix track (F1–F5).
    - SPEC:
-     - §7.4 and §15: the brain from disk, warm while plugged in, the VRAM watch;
-     - §4 and §5: a named mic stays pinned, Copilot is optional, always-listening is off by default, every trigger opens a session;
-     - §16: points at the YAML.
-   - README: numbers.
-   - GOTCHAS: every fact F1–F4 found.
-   - `docs/prompts/README.md`: list the fix track, and mark the 2026-11-27 replan (`docs/next-stage-prompts`) as parked.
+     - §7.4 and §15: the brain from Ollama's files on disk, warm while plugged in, the VRAM watch that moves the model (F1, F1b);
+     - §4 and §5: check what F2 and F3 wrote (a named mic stays pinned, Copilot is optional, always-listening is off by default, every trigger opens a session, a talk shows the usual faces);
+     - §16: points at the YAML;
+     - §17: his settings in `config/settings.local.yaml` (F1b).
+   - README: the numbers, and how Nova starts (at login, or `.venv\Scripts\novaw.exe`).
+   - GOTCHAS: every fact F1b–F4 found. Each stage should have added its own; fill the gaps.
+   - `docs/prompts/README.md`: the fix track's state.
 5. **Tag `stable-2026-12`** on `main` after the merge. The tag message carries the gate numbers. If a later stage breaks Nova, `git switch --detach stable-2026-12` is the way back.
 
 ## Probe first
-- a. `nova latency` over the F1–F4 demo sessions: which paths have enough samples, and which are near their budget.
+- a. `nova latency` over the F1b–F4 demo sessions: which paths have enough samples, and which are near their budget.
 
 ## Build
 Tests first: budget parsing, `--since`, and the `--check` exit code on fixture traces. Order:

@@ -495,6 +495,10 @@ class Dictation:
         what = rw.kind(instruction)
         n = rw.word_count(source)
         record.update(rewrite=what, rewrite_words_in=n)
+        note = rewriter.gate()
+        if note:  # no model can run: say so now, his words stay (fix F1b)
+            self._rewrite_note(seg, record, "offline", note)
+            return
         try:
             choice = rewriter.choice()
             too_long = n > rewriter.limit(instruction, choice)

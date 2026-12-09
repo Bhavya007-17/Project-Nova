@@ -31,6 +31,8 @@ BY_OLLAMA = "Ollama"
 UPDATED = "Ollama's update changed its files"
 NOT_INSTALLED = "Ollama isn't installed"
 NO_FILES = "no model files: ollama pull {model}"
+CPU_ONLY = "CPU only: {model} isn't pulled"  # fix F1b: one model is enough to be ready
+NO_CPU_MODEL = "no CPU model: {model} isn't pulled"
 OLLAMA_DOWN = "Ollama isn't running"
 
 
@@ -43,7 +45,7 @@ class Found:
     gpu: bool  # NVML sees an NVIDIA GPU (and llm.device isn't cpu): llama-server needs cuda_v13
     installed: bool  # Ollama's own folder is there
     stored: tuple[str, ...]  # the configured models Ollama's store has
-    wanted: tuple[str, ...]  # the configured models (GPU first)
+    wanted: tuple[str, ...]  # the models llm.device can use (GPU first)
     ollama: bool | None = None  # Ollama answered (None: not asked)
 
 
@@ -53,6 +55,10 @@ def assess(runtime: str, found: Found) -> BrainStatus:
         return BrainStatus("offline", OLLAMA_DOWN) if found.ollama is False else BrainStatus("ready", BY_OLLAMA)
     files = found.exe and (found.cuda or not found.gpu)
     if files and found.stored:
+        if len(found.wanted) == 2 and found.wanted[0] not in found.stored:
+            return BrainStatus("ready", CPU_ONLY.format(model=found.wanted[0]))
+        if len(found.wanted) == 2 and found.wanted[1] not in found.stored:
+            return BrainStatus("ready", NO_CPU_MODEL.format(model=found.wanted[1]))
         return BrainStatus("ready", FROM_DISK)
     if runtime == "auto" and found.ollama:
         return BrainStatus("ready", BY_OLLAMA)
@@ -65,7 +71,8 @@ def on_disk(llm: Llm, *, lib: Path | None = None, root: Path | None = None,
             vram: Callable[[], float | None] = nvml_free_gb) -> Found:
     """The cheap checks: two stats, the store's manifests, NVML (~1-3 ms together; no network)."""
     lib = lib if lib is not None else lib_dir()
-    wanted = tuple(dict.fromkeys((llm.gpu_model, llm.cpu_model)))
+    models = {"cpu": (llm.cpu_model,), "gpu": (llm.gpu_model,)}.get(llm.device, (llm.gpu_model, llm.cpu_model))
+    wanted = tuple(dict.fromkeys(models))
     stored = tuple(model for model in wanted if store.resolve(model, root=root) is not None)
     gpu = llm.device != "cpu" and vram() is not None
     return Found(exe=(lib / EXE).is_file(), cuda=(lib / "cuda_v13").is_dir(), gpu=gpu,

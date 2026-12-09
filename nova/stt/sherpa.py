@@ -149,14 +149,14 @@ def current_names() -> list[str]:
     """Hotword names from this checkout's aliases.yaml, cached app list, vocab.yaml and wake name."""
     from .. import paths
     from ..actions.catalog import CatalogStore, parse_aliases
-    from ..config import ConfigStore
+    from ..config import settings_store
     from ..vocab import VocabFile
 
     store = CatalogStore(paths.CATALOG_CACHE, paths.ALIASES)
     store.load_cached()  # no Start-menu read here: the cached list, or none
     aliases = parse_aliases(paths.ALIASES.read_text(encoding="utf-8-sig"))
     terms = VocabFile(paths.VOCAB).current().terms
-    wake = ConfigStore(paths.SETTINGS).load().wake_name
+    wake = settings_store().load().wake_name
     return names_for_hotwords(aliases, [app.name for app in store.current().apps], terms, wake)
 
 

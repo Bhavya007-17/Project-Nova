@@ -289,3 +289,81 @@ def test_tray_tooltip_carries_the_brain_line():
     assert tooltip(False, BrainStatus("ready", "llama-server from disk")) == (
         "Nova - off\nBrain ready (llama-server from disk)")
     assert BRAIN_OFFLINE in tooltip(True, BrainStatus("offline", UPDATED))
+
+
+# --- no flicker: a warm-up of a resident model isn't a load (fix F1b) ----------------------------------------------
+
+
+def _tier1_with(status, client):
+    from test_tier1 import FakeGovernor
+
+    from nova.brain.tier1 import Tier1
+
+    governor = FakeGovernor()
+    governor.current = governor.choose()  # the model in use, for keep_warm(only_if_resident=True)
+    return Tier1(client, governor, lambda: Llm(), lambda: CATALOG, loader=Loader(client), status=status)
+
+
+@pytest.mark.parametrize("how", ["warm", "preload", "keep_warm"])
+def test_a_warm_up_of_a_resident_model_publishes_no_status(how):
+    from test_tier1 import FakeOllama
+
+    probes = Probes()
+    status = probes.status()
+    status.check()
+    t = _tier1_with(status, FakeOllama("qwen35"))  # both models resident
+    if how == "warm":
+        t.warm()
+    elif how == "preload":
+        t.preload("wake")
+    else:
+        t.keep_warm(only_if_resident=True)
+    time.sleep(0.2)  # preload and keep_warm run in the background
+    assert [s.state for s in probes.published] == ["ready"]  # the first check only: no "warming" round trip
+
+
+def test_a_warm_up_of_a_cold_model_is_still_warming():
+    from test_tier1 import FakeOllama
+
+    probes = Probes()
+    status = probes.status()
+    status.check()
+    _tier1_with(status, FakeOllama("qwen35", resident=())).warm()
+    assert [s.state for s in probes.published] == ["ready", "warming", "ready"]
+
+
+# --- one model pulled: ready on that device (fix F1b) ---------------------------------------------------------------
+
+
+BOTH = ("qwen3.5:4b", "qwen3.5:2b-q4_K_M")  # llm.device auto: GPU model first
+
+
+def test_only_the_cpu_model_pulled_is_ready_cpu_only():
+    status = assess("auto", found(stored=("qwen3.5:2b-q4_K_M",), wanted=BOTH))
+    assert status.state == "ready"
+    assert status.line == "Brain ready (CPU only: qwen3.5:4b isn't pulled)"
+
+
+def test_only_the_gpu_model_pulled_is_ready_and_says_whats_missing():
+    status = assess("auto", found(stored=("qwen3.5:4b",), wanted=BOTH))
+    assert status.state == "ready" and "qwen3.5:2b-q4_K_M isn't pulled" in status.why
+
+
+def test_neither_pulled_is_offline():
+    assert assess("auto", found(stored=(), wanted=BOTH)).state == "offline"
+
+
+@pytest.mark.parametrize("device, stored, state", [
+    ("cpu", ("qwen3.5:4b",), "offline"),  # forced to the CPU model, which isn't there
+    ("cpu", ("qwen3.5:2b-q4_K_M",), "ready"),
+    ("gpu", ("qwen3.5:2b-q4_K_M",), "offline"),
+    ("gpu", ("qwen3.5:4b",), "ready"),
+])
+def test_a_forced_device_needs_its_own_model(tmp_path, device, stored, state):
+    for model in stored:
+        put_model(tmp_path, model, config=QWEN35, layers=[("model", b"gguf")])
+    lib = tmp_path / "lib" / "ollama"
+    (lib / "cuda_v13").mkdir(parents=True)
+    (lib / "llama-server.exe").write_bytes(b"")
+    llm = Llm(gpu_model="qwen3.5:4b", cpu_model="qwen3.5:2b-q4_K_M", device=device)
+    assert assess("auto", on_disk(llm, lib=lib, root=tmp_path, vram=lambda: 6.0)).state == state

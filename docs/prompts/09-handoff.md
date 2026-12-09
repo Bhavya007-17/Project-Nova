@@ -22,6 +22,8 @@ What is already there (read from the code on 2026-11-13, before 07b / 07c landed
 - e. Does the app's CPU stay higher once its tree has been read? Measure it with and without a 1.5 s poll.
 The answers set the driver order for each app: UIA → shortcuts → the website. Put the table in the report and the surprises in GOTCHAS. If neither app shows a usable tree, the website becomes the default and the stage still ships — say so on day one.
 
+Not doing (2026-12-02): driving a chat site in a hidden browser started with a remote-debugging port. Any local program could drive that port too, so Nova stays with the extension's native-messaging bridge and the apps' own windows.
+
 ## Build
 1. **One driver, three targets.** `open(new_chat)`, `compose(text)`, `send()`, `busy() -> True | False | None` (None = can't see), `last_message()`, `voice(on)`, `focus()`. The two desktop apps are one class + a table of control descriptors from the probe (with the date they were checked), not two code paths. The third is claude.ai / chatgpt.com through the extension: the page map and `fill` already handle contenteditable composers. When a control isn't found the error names it ("Can't find Claude's new-chat button — its window may have changed; using the website") and the next target is tried.
 2. **Schema and routing.**
@@ -75,6 +77,7 @@ The answers set the driver order for each app: UIA → shortcuts → the website
       3. native: the text of the dialog in front, then the window (07c's snapshot names, and TextPattern documents);
       4. OCR of the window (07c `ocr.lines`).
     - **Never from a password field** or a window that has one focused.
+    - **One screen, one turn, behind a setting** (added 2026-12-02). Whatever it reads (UIA text, OCR) comes only from the display under the cursor, is kept for that one turn and dropped after, and is read only while the screen-questions setting is on.
     - **It is content the user didn't speak** → Confirm with the preview: "Send the error dialog's text (42 words) to Claude with “what's this error”?". Screen text can hold anything, so this stays even when auto-routed. A "don't ask again for screen questions" setting is the user's call — not in this stage.
     - **The send:** the target app comes forward to send (the paste needs the foreground), then the user's window comes back, as for a background job.
       - The rule: if the user named the app, it stays in front. If they didn't, the answer comes to the island.
@@ -99,5 +102,7 @@ Unit tests, written first: the jobs state machine (the done rule, "can't see", g
 
 ## If usage runs short
 Stop after any of these with its demo line working: (1) the probe + text handoff to Claude; (2) attachments + Confirm; (3) jobs, watcher, chip, toast; (4) ChatGPT; (5) voice + Passthrough; (6) the website target + a second job; (7) auto-route + the answer card; (8) screen questions.
+
+Claude Code by voice (start a task, follow it, answer its questions) is 09b part B: Bhavya's call, because Claude Code runs commands (non-negotiable 5).
 
 Commit as you go; close with `stage 09: handoff`. Report (include the probe table).

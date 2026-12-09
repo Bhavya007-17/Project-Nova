@@ -59,8 +59,13 @@ class Fakes:
         self.calls.append("check")
 
     # governor
+    current = None
+
     def squeeze(self):
         self.calls.append("squeeze")
+
+    def gpu_room(self):  # the VRAM watch's moves: tests/test_upkeep_move.py
+        return False
 
     # tier1
     def keep_warm(self, *, only_if_resident=False):
@@ -142,3 +147,73 @@ def test_run_beats_until_stopped_and_survives_errors():
     stop.set()
     thread.join(1)
     assert not thread.is_alive() and fakes.calls.count("squeeze") >= 3
+
+
+# --- plugged means plugged: the keep-alive is renewed on AC (fix F1b) ---------------------------------------------
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+def renewals(fakes):
+    return fakes.calls.count(("keep_warm", True))
+
+
+def ticking(ac=True, keep="plugged", offline=False):
+    from nova.brain.upkeep import Upkeep
+
+    fakes, clock = Fakes(ac=ac, keep=keep, offline=offline), FakeClock()
+    upkeep = Upkeep(fakes, fakes, fakes, lambda: fakes.keep, lambda: fakes.ac, clock=clock)
+    upkeep.start()
+    return fakes, clock, upkeep
+
+
+def test_on_ac_the_loaded_model_is_renewed_every_12_hours():
+    from nova.brain.upkeep import RENEW_S
+
+    fakes, clock, upkeep = ticking()
+    assert RENEW_S == 12 * 3600
+    clock.now = RENEW_S - 1
+    upkeep.beat()
+    assert renewals(fakes) == 0  # the start's load counts as the first
+    clock.now = RENEW_S
+    upkeep.beat()
+    assert renewals(fakes) == 1  # only if it's still loaded: a renewal never loads
+    clock.now = RENEW_S + 60
+    upkeep.beat()
+    assert renewals(fakes) == 1
+    clock.now = 2 * RENEW_S
+    upkeep.beat()
+    assert renewals(fakes) == 2
+
+
+@pytest.mark.parametrize(("ac", "keep", "offline"), [(False, "plugged", False), (None, "plugged", False),
+                                                     (True, "10m", False), (True, "plugged", True)])
+def test_no_renewal_on_battery_without_plugged_or_offline(ac, keep, offline):
+    from nova.brain.upkeep import RENEW_S
+
+    fakes, clock, upkeep = ticking(ac=ac, keep=keep, offline=offline)
+    for hours in range(1, 50):
+        clock.now = hours * 3600.0
+        upkeep.beat()
+    assert renewals(fakes) == 0 and clock.now > 4 * RENEW_S
+
+
+def test_plugging_in_restarts_the_12_hours():
+    from nova.brain.upkeep import RENEW_S
+
+    fakes, clock, upkeep = ticking(ac=False)
+    clock.now = RENEW_S - 100
+    fakes.ac = True
+    upkeep.beat()  # plugged in: loads now, kept for the day
+    clock.now = RENEW_S + 100
+    upkeep.beat()
+    assert renewals(fakes) == 0
+    clock.now = 2 * RENEW_S - 100
+    upkeep.beat()
+    assert renewals(fakes) == 1

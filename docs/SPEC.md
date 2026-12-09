@@ -134,7 +134,7 @@ Embedding similarity between the utterance and each skill's trigger examples (sm
 - **Runtime:** Ollama, or llama.cpp's server on the same GGUF when it measures clearly faster on this laptop (`llm.runtime: auto | ollama | llama-server`; Ollama stays the fallback). Output = Plan JSON schema, no thinking, temperature 0, `num_ctx` 4096, `keep_alive` 10m. Static system prompt (action schema, routing rules, ~10 examples) so the prefix cache makes repeats cheap.
 - **One model, one set of load options** shared by the planner and dictation cleanup — different options make the runtime reload the model on every switch. Loading is separate from answering: a cold request waits for the load ("Warming up…") and the timeout covers generation only.
 - **Model:** the smallest that scores ≥ 90 % on the intent eval (§18) within budget. Candidates (check current tags before pulling): a current small Qwen instruct (~4B and ~2B), Gemma 4 E2B. Installed qwen2.5:7b is the accuracy baseline only.
-- **Device:** RTX by default. If free VRAM (NVML) < model + 1 GB — e.g. Fusion has the GPU — use a CPU copy (`num_gpu: 0`) of the ~2B model. Stage 05 benchmarks GPU vs CPU (Arc via Vulkan only if this Ollama build supports it) and sets defaults from measured numbers.
+- **Device:** RTX by default. If free VRAM (NVML) < model + 1 GB — e.g. Fusion has the GPU — use a CPU copy (`num_gpu: 0`) of the ~2B model. Plugged in (`keep_alive: plugged`), the idle model moves instead of going cold: GPU → CPU when the GPU is needed elsewhere (the CPU load at below-normal priority), back to the GPU after 30 s with room; never during a command, a talk session or a dictation (fix F1b). Stage 05 benchmarks GPU vs CPU (Arc via Vulkan only if this Ollama build supports it) and sets defaults from measured numbers.
 - **Preload** on Copilot key down / wake name / speech start, so loading overlaps speaking.
 - **Input:** transcript + compact context JSON + catalog names (+ top-40 page elements when relevant). **Output:** a Plan.
 - **Payload rule:** text to type or search must be a substring of the transcript (code checks). The model picks spans; it doesn't invent text. Only dictation cleanup (§11) rewrites words.
@@ -295,7 +295,7 @@ Every utterance logs `speech_end, stt_ms, tier, ctx_ms, llm_ms, exec_ms, verify_
 ```text
 nova/        package: audio, vad, stt, keys, state, gate, island (QML), brain, actions, chrome, skills, dictation, handoff, governor
 extension/   Chrome MV3 extension + native-messaging host
-config/      settings.yaml · vocab.yaml · aliases.yaml (canvas → https://canvas.vt.edu, fusion → Autodesk Fusion, …)
+config/      settings.yaml (shipped defaults) · settings.local.yaml (his settings, git-ignored, copied from settings.yaml on first run) · vocab.yaml · aliases.yaml (canvas → https://canvas.vt.edu, fusion → Autodesk Fusion, …)
 data/        skills/*.json · dictation_history.jsonl
 logs/        *.jsonl (rotating, capped)
 models/      parakeet/, silero/, embedding model (git-ignored)

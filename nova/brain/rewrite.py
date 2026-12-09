@@ -323,9 +323,11 @@ class Rewriter:
     """Primes the rewrite prefix and runs rewrite jobs on Tier 1's model."""
 
     def __init__(self, governor: Any, llm: Callable[[], Any], *, client: Callable[[], Any] | None = None,
-                 loader: Loader | None = None) -> None:
-        """``client``: a fresh client per job (cancelling a job aborts only its own request). ``loader``: Tier 1's."""
+                 loader: Loader | None = None, status: Any = None) -> None:
+        """``client``: a fresh client per job (cancelling a job aborts only its own request). ``loader``: Tier 1's.
+        ``status``: Tier 1's ``Status``, so an offline brain says so at once (fix F1b)."""
         self._governor = governor
+        self._status = status
         self._llm = llm
         self._client = client or (lambda: Ollama(DEFAULT_URL))
         self._loader = loader or Loader(self._client())
@@ -333,6 +335,10 @@ class Rewriter:
         self._dialects: dict[str, Dialect] = {}
         self._primed: set[str] = set()  # models whose cache has a checkpoint at the end of ``static()``
         self._priming: dict[str, threading.Event] = {}
+
+    def gate(self) -> str | None:
+        """``BRAIN_OFFLINE`` when no model can run (ask before reading his text), else None."""
+        return self._status.gate() if self._status is not None else None
 
     def choice(self) -> Any:
         return self._governor.choose()
@@ -354,7 +360,9 @@ class Rewriter:
 
     def prime(self, choice: Any | None = None, block: bool = False) -> None:
         """Load the model if needed and read the rewrite prefix into its cache (once per model) — call it as soon as
-        a rewrite is on its way, so the request itself only reads his text."""
+        a rewrite is on its way, so the request itself only reads his text. Offline: nothing."""
+        if self._status is not None and self._status.offline:
+            return
         choice = choice or self.choice()
         if block:
             self._prime(choice)

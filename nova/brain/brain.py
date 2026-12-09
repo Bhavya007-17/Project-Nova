@@ -330,8 +330,13 @@ class Brain:
                             warmed=lambda: bus.publish(BrainProgress("thinking")), status=self.status)
         self._hands.pointer.meaning = meaning.asker(self._tier1)  # click by meaning (Stage 07d)
         self._hands.picker = task.model_picker(self._tier1)  # a task's next step (Stage 07d)
-        # Every 15 s: the VRAM watch, keep_alive: plugged across AC / battery, the status every 30 s (fix F1).
-        upkeep = Upkeep(self.status, self._governor, self._tier1, lambda: settings().llm.keep_alive, ac)
+        # Every 15 s: the VRAM watch, keep_alive: plugged across AC / battery, the status every 30 s (fix F1). On AC
+        # the watch moves the model between GPU and CPU, never while a command, a talk session or a dictation runs
+        # or an LLM request is in flight (fix F1b).
+        server = client.server
+        upkeep = Upkeep(self.status, self._governor, self._tier1, lambda: settings().llm.keep_alive, ac,
+                        busy=lambda: self._busy or self._talk_open or self._dictating or server.in_flight,
+                        quiet=server.quiet_cpu_start)
         self._upkeep_stop = threading.Event()
         self._upkeep_thread = threading.Thread(target=upkeep.run, args=(self._upkeep_stop,),
                                                name="nova-brain-upkeep", daemon=True)
@@ -341,10 +346,12 @@ class Brain:
         # Dictation (Stage 07): the same model as Tier 1 cleans it up, through the same governor and loader.
         self._cleaner = Cleaner(self._governor, self._llm, terms,
                                 client=client.sibling,
-                                enabled=lambda: settings().dictation.cleanup, loader=self._tier1.loader)
+                                enabled=lambda: settings().dictation.cleanup, loader=self._tier1.loader,
+                                status=self.status)
         # Rewrite (Stage 07e): the same model again, its own prefix, a fresh client per job so Esc aborts only it.
         # Dictation uses it too: "make that more formal" rewrites the segment just typed.
-        rewriter = Rewriter(self._governor, self._llm, client=client.sibling, loader=self._tier1.loader)
+        rewriter = Rewriter(self._governor, self._llm, client=client.sibling, loader=self._tier1.loader,
+                            status=self.status)
         self._hands.rewriter = rewriter
         self.dictation = Dictation(bus, self._cleaner, Target(catalogs.current, browser),
                                    History(paths.DICTATION_HISTORY), trace=trace, rewriter=rewriter)

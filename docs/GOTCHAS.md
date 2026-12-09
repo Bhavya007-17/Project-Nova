@@ -153,8 +153,20 @@ memories aren't shared, this file is.
   The upkeep thread (15 s) also unloads the idle GPU model when free VRAM drops under `headroom_gb` (NVML ~7 µs;
   the unload ~160 ms). Fusion itself takes only ~0.45 GB of VRAM next to the model.
 - **qwen3.5:2b on the CPU, cold: the child is ready in 2.0 s, then reading the static prefix takes ~22 s** (~17 s
-  on 0.40.19); warm asks 1.0–1.2 s (2026-12-01). After the VRAM watch unloads the GPU model, the next request pays
-  that once.
+  on 0.40.19); warm asks 1.0–1.2 s (2026-12-01). On battery, after the VRAM watch unloads the GPU model, the next
+  request pays that once. On AC (`plugged`) the watch moves the model instead (fix F1b, below).
+- **The VRAM watch's move (fix F1b, 2026-12-09, 0.40.19, real llama-server, `simulate_free_vram_gb`):** GPU → CPU
+  19.6–20.3 s after the unload (child ready at 2.6–2.7 s; the rest is the prefix read); CPU → GPU 4.1–4.3 s, two
+  beats (30 s) after room comes back. There is only one child, so a move is a swap: for those seconds nothing is
+  loaded and a request waits for the new model. "Keep the CPU model until the GPU one is ready" would need two.
+- **Below-normal priority has to cover the prefix read, not just the start.** Raised at "ready" (2.6 s), the ~17 s
+  of prefix read ran at normal (probe). The child stays below normal until the warm-up's request ends or someone
+  else asks for the model (`LlamaServer.hurry`, called by a `Loader` join). Cost when the CPU is idle: 19.9/19.7 s
+  below normal vs 19.0/19.3 s normal. During a replay of his command set: 20.6/19.8 vs 19.2/20.1 s, STT p95
+  318/158 ms (below) vs 274/247 (normal) vs 150/368 (no warm), 11/11 finals every run: noise-level both ways.
+- **A warm-up of a model that is already resident must not say "warming":** the wake preload and the keep-alive
+  renewals are prefix reads of ~0.1 s, and `nova.log` had "Brain warming up" ×10 against "LLM warm (wake)" ×21
+  (fix F1b: `Tier1.warm` sets the status only for a cold load).
 
 ## Control anything (07c)
 - **Chromium builds its accessibility tree only when asked.** The first UIA snapshot of a Claude / Chrome / VS Code
