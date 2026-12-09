@@ -15,7 +15,7 @@ from .brain.brain import Brain
 from .brain.tier0 import Tier0Resolver
 from .bus import Bus
 from .chrome.bridge import Bridge, BridgeInfo
-from .config import ConfigStore
+from .config import settings_store
 from .events import ConfigChanged, MicChanged, PowerChanged, SpeechReady
 from .hook import TriggerHook
 from .keys import TriggerKeys
@@ -75,7 +75,7 @@ def run() -> int:
     _log_uncaught()
     _log.info("Nova %s starting (pid %d)", __version__, os.getpid())
     bus = Bus()
-    store = ConfigStore(paths.SETTINGS, bus)
+    store = settings_store(bus)
     store.load()
     stop_watching = store.watch()
     trace = TraceLog(paths.LOGS, transcripts=store.settings.logs.transcripts)

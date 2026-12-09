@@ -1,4 +1,4 @@
-"""Settings: config/settings.yaml -> frozen dataclasses.
+"""Settings: config/settings.local.yaml (his copy of the shipped settings.yaml) -> frozen dataclasses.
 
 Unknown keys and wrong types are errors (with a "did you mean"), so typos never
 silently do nothing. ``ConfigStore.watch()`` polls the file once a second; a
@@ -26,6 +26,7 @@ from typing import Any
 
 import yaml
 
+from . import paths
 from .bus import Bus
 from .events import ConfigChanged, ConfigInvalid
 from .keys import parse_chord
@@ -356,8 +357,11 @@ def _check_local_url(url: str, path: str) -> None:
 class ConfigStore:
     """Holds the current Settings (an immutable snapshot) and reloads them from disk."""
 
-    def __init__(self, path: Path, bus: Bus | None = None) -> None:
+    def __init__(self, path: Path, bus: Bus | None = None, *, seed: Path | None = None) -> None:
+        """``seed``: the file a missing ``path`` is first made from (the shipped settings.yaml); without one, or when
+        it can't be read, the commented defaults."""
         self.path = Path(path)
+        self.seed = Path(seed) if seed is not None else None
         self._bus = bus
         self._settings = Settings()
         self._signature: tuple[int, int] | None = None
@@ -375,17 +379,33 @@ class ConfigStore:
         return self._loaded_once
 
     def load(self) -> Settings:
-        """Read settings.yaml, first writing the commented defaults if it doesn't exist."""
+        """Read the settings file, first making it if it doesn't exist: a byte-for-byte copy of ``seed`` (so his
+        edits in the shipped file carry over once, fix F1b), else the commented defaults."""
+        seeded = self._seed_bytes() if not self.path.exists() else None
         try:
-            with self.path.open("x", encoding="utf-8") as file:
-                file.write(DEFAULT_YAML)
-            _log.info("created %s with defaults", self.path)
+            if seeded is not None:
+                with self.path.open("xb") as raw:
+                    raw.write(seeded)
+                _log.info("created %s from %s", self.path, self.seed)
+            else:
+                with self.path.open("x", encoding="utf-8") as file:
+                    file.write(DEFAULT_YAML)
+                _log.info("created %s with defaults", self.path)
         except FileExistsError:
             pass
         except FileNotFoundError:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             return self.load()
         return self._read()
+
+    def _seed_bytes(self) -> bytes | None:
+        if self.seed is None:
+            return None
+        try:
+            return self.seed.read_bytes()
+        except OSError as error:
+            _log.warning("can't copy %s (%s): writing the defaults", self.seed, error)
+            return None
 
     def reload_if_changed(self) -> bool:
         """Re-read the file if its mtime or size changed. Returns True if it was re-read."""
@@ -481,3 +501,8 @@ class ConfigStore:
         if event is not None and self._bus is not None:
             self._bus.publish(event)
         return self._settings
+
+
+def settings_store(bus: Bus | None = None) -> ConfigStore:
+    """His settings: config/settings.local.yaml (git-ignored), made from the shipped settings.yaml on first run."""
+    return ConfigStore(paths.SETTINGS, bus, seed=paths.SHIPPED_SETTINGS)

@@ -13,8 +13,7 @@ from __future__ import annotations
 import queue
 import time
 
-from . import paths
-from .config import ConfigStore
+from .config import settings_store
 from .console import enable_vt
 from .hook import KeyHook
 from .keys import PASS, VK_ESCAPE, VK_F23, VK_MASK, Key, TriggerKeys, Verdict, parse_chord
@@ -92,7 +91,7 @@ def verdict_text(durations_ms: list[float], repeats: int) -> str:
 
 def main(seconds: float = 20.0, raw: bool = False) -> int:
     enable_vt()
-    store = ConfigStore(paths.SETTINGS)
+    store = settings_store()
     store.load()
     try:
         chord = parse_chord(store.settings.chord)

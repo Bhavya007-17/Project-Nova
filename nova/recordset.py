@@ -349,7 +349,7 @@ def _console_key() -> str:
 def current_set(count: int = COUNT, out: Callable[..., None] = print) -> tuple[Line, ...]:
     """The lines for this laptop's aliases.yaml, vocab.yaml, app list and wake name."""
     from .actions.catalog import CatalogStore
-    from .config import ConfigStore
+    from .config import settings_store
     from .vocab import VocabFile
 
     store = CatalogStore(paths.CATALOG_CACHE, paths.ALIASES)
@@ -364,13 +364,13 @@ def current_set(count: int = COUNT, out: Callable[..., None] = print) -> tuple[L
 
     aliases = parse_aliases(paths.ALIASES.read_text(encoding="utf-8-sig"))
     terms = VocabFile(paths.VOCAB).current().terms
-    wake = ConfigStore(paths.SETTINGS).load().wake_name
+    wake = settings_store().load().wake_name
     return build_set(aliases, terms, [app.name for app in store.current().apps], count=count, wake=wake)
 
 
 def main(*, list_only: bool = False, seconds: float = SECONDS, device: str | None = None) -> int:
     from .audio import MicError
-    from .config import ConfigStore
+    from .config import settings_store
 
     try:
         lines = current_set()
@@ -381,7 +381,7 @@ def main(*, list_only: bool = False, seconds: float = SECONDS, device: str | Non
         for line in lines:
             print(f"{line.id}  {line.text}")
         return 0
-    capture = MicCapture(device or ConfigStore(paths.SETTINGS).load().audio.device, seconds)
+    capture = MicCapture(device or settings_store().load().audio.device, seconds)
     try:
         capture.open()
     except MicError as error:

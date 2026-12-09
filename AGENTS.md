@@ -55,7 +55,7 @@ Nova says when they're done. It started as Bhavya's personal project and is now 
 | `nova/chrome/` + `extension/` | MV3 extension + native-messaging bridge (page map, click, fill, Canvas) |
 | `nova/dictation/` | dictation session, rules, target, LLM cleanup, history |
 | `nova/governor.py` | GPU vs CPU model choice from free VRAM |
-| `config/` | `settings.yaml`, `aliases.yaml` (short names → apps/sites), `vocab.yaml` (names to spell right) |
+| `config/` | `settings.yaml` (shipped defaults = `DEFAULT_YAML`), `settings.local.yaml` (his, git-ignored, seeded from it), `aliases.yaml` (short names → apps/sites), `vocab.yaml` (names to spell right) |
 | `nova/clauses.py` | talk sessions: one final → ordered clauses, discourse and polite frames stripped, small talk marked (pure; runs in the state machine) |
 | `docs/eval/intents.yaml`, `sessions.yaml` | intent eval (`nova eval`) and scripted talk sessions (`nova eval --sessions`; `nova/session_eval.py`, `nova/tts.py` = SAPI voice into a WAV for the replay) |
 | `scripts/` | `setup.ps1`, `get_models.py`, `island_screenshots.py` |

@@ -295,7 +295,7 @@ Every utterance logs `speech_end, stt_ms, tier, ctx_ms, llm_ms, exec_ms, verify_
 ```text
 nova/        package: audio, vad, stt, keys, state, gate, island (QML), brain, actions, chrome, skills, dictation, handoff, governor
 extension/   Chrome MV3 extension + native-messaging host
-config/      settings.yaml · vocab.yaml · aliases.yaml (canvas → https://canvas.vt.edu, fusion → Autodesk Fusion, …)
+config/      settings.yaml (shipped defaults) · settings.local.yaml (his settings, git-ignored, copied from settings.yaml on first run) · vocab.yaml · aliases.yaml (canvas → https://canvas.vt.edu, fusion → Autodesk Fusion, …)
 data/        skills/*.json · dictation_history.jsonl
 logs/        *.jsonl (rotating, capped)
 models/      parakeet/, silero/, embedding model (git-ignored)

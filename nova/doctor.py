@@ -26,7 +26,7 @@ from typing import Any
 
 from . import paths
 from .brain.llm import is_cloud
-from .config import ConfigStore
+from .config import ConfigStore, settings_store
 from .console import enable_vt
 from .keys import MOD_NOREPEAT, Chord, parse_chord
 
@@ -333,7 +333,7 @@ def check_runtime(runtime: str, exe: Path | None) -> Check:
     if runtime == "auto":
         return Check("LLM runtime", True, "Ollama — its llama-server.exe wasn't found, so each request takes ~0.3 s longer")
     return Check("LLM runtime", False, "llm.runtime is llama-server, but Ollama's llama-server.exe isn't on this laptop",
-                 "Install Ollama 0.30 or newer, or set llm.runtime: auto in config/settings.yaml.")
+                 "Install Ollama 0.30 or newer, or set llm.runtime: auto in config/settings.local.yaml.")
 
 
 _APP_PATHS = r"Software\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe"
@@ -455,12 +455,12 @@ def check_chord(text: str, is_free: Callable[[Chord], bool] = hotkey_free) -> Ch
     try:
         chord = parse_chord(text)
     except ValueError as error:
-        return Check("Fallback chord", False, str(error), "Set `chord:` in config/settings.yaml, e.g. ctrl+alt+n.")
+        return Check("Fallback chord", False, str(error), "Set `chord:` in config/settings.local.yaml, e.g. ctrl+alt+n.")
     if is_free(chord):
         return Check("Fallback chord", True, f"{chord.label} is free")
     return Check(
         "Fallback chord", False, f"{chord.label} is already taken by another app",
-        "Quit the app that owns it, or pick another `chord:` in config/settings.yaml (e.g. ctrl+alt+space).",
+        "Quit the app that owns it, or pick another `chord:` in config/settings.local.yaml (e.g. ctrl+alt+space).",
     )
 
 
@@ -556,7 +556,7 @@ def check_vocab(path: Path) -> Check:
 def main() -> int:
     # Problems show up as table rows; keep library warnings from also printing raw to stderr.
     logging.getLogger("nova").addHandler(logging.NullHandler())
-    store = ConfigStore(paths.SETTINGS)
+    store = settings_store()
     settings_check = check_settings(store)  # first, so the other probes see the real settings
     settings = store.settings
     checks = run_checks(

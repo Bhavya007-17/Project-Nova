@@ -19,7 +19,7 @@ from pathlib import Path
 from . import paths
 from .audio import WavFeed
 from .bus import Bus
-from .config import ConfigStore
+from .config import settings_store
 from .console import enable_vt
 from .cpu import IdleMeter, cycles_per_core_second
 from .events import (
@@ -196,7 +196,7 @@ def _pct(values: Sequence[float], q: int) -> float:
 def main(device: str | None = None, wavs: Sequence[Path] = (), seconds: float | None = None, gate: bool = False) -> int:
     vt = enable_vt()
     close_log = setup_app_log(paths.LOGS, console=False)
-    store = ConfigStore(paths.SETTINGS)
+    store = settings_store()
     store.load()
     screen = Screen(vt)
     if store.error:

@@ -20,6 +20,10 @@ extension/*.pem
 # Chrome native-messaging host manifest: written by `nova chrome --install` (absolute paths)
 extension/host/com.nova.bridge.json
 
+# His Nova settings: made from config/settings.yaml on first run (fix F1b); .saving is save_value's temp file
+config/settings.local.yaml
+config/settings.local.yaml.saving
+
 # Personal agent settings (each teammate keeps their own)
 CLAUDE.local.md
 .claude/settings.local.json

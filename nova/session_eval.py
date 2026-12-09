@@ -543,9 +543,9 @@ def _parts(model: str | None, device: str | None):
 
 def _env_parts(catalog: Catalog) -> tuple[WakeName, Resolver]:
     from .brain.tier0 import Tier0Resolver
-    from .config import ConfigStore
+    from .config import settings_store
 
-    config = ConfigStore(paths.SETTINGS)
+    config = settings_store()
     config.load()
     s = config.settings
     return WakeName.of(s.wake_name, s.wake_spellings, enabled=s.triggers.wake_name), Tier0Resolver(catalog)
@@ -605,7 +605,7 @@ def run_replay(session: Session, number: int, router: Any, catalog: Catalog, *, 
     from .audio import WavFeed
     from .brain.tier0 import Tier0Resolver
     from .bus import Bus
-    from .config import ConfigStore
+    from .config import settings_store
     from .events import FinalTranscript, Gated, MicChanged, SpeechEnded, TalkChanged
     from .keys import TriggerEvent
     from .log import TraceLog
@@ -622,7 +622,7 @@ def run_replay(session: Session, number: int, router: Any, catalog: Catalog, *, 
         print(f"SAPI couldn't write the WAV: {error} — NOT MEASURED")
         return 1
     print(f"SAPI: {wav} ({audio_s:.1f} s, {len(said)} lines, {session.pause_ms} ms after each)", flush=True)
-    config = ConfigStore(paths.SETTINGS)
+    config = settings_store()
     config.load()
     settings = config.settings
     vocab = VocabFile(paths.VOCAB)

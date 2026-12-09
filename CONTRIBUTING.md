@@ -44,4 +44,8 @@ The stage prompts say `C:\dev\nova`: that's the reference laptop's path. Any fol
 
 ## Privacy
 Nova's logs (`logs/traces.jsonl`) record what the mic heard unless `logs.transcripts: false` in
-`config/settings.yaml`. Don't paste them into issues or PRs.
+`config/settings.local.yaml`. Don't paste them into issues or PRs.
+
+Your settings live in `config/settings.local.yaml` (git-ignored, made from the shipped `config/settings.yaml` on
+first run). Change defaults in `DEFAULT_YAML` (`nova/config.py`) and `config/settings.yaml` together: a test checks
+they match.

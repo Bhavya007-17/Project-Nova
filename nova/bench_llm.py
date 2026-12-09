@@ -26,7 +26,7 @@ from .brain.llama_server import gguf_path, server_args, server_env, server_flags
 from .brain.llm import LLMError, Ollama
 from .brain.router import Router
 from .brain.tier1 import Tier1
-from .config import ConfigError, ConfigStore
+from .config import ConfigError, settings_store
 from .evals import Case, Item, load_cases, run, summarize
 from .governor import GB, Choice, Governor
 from .power import llm_now
@@ -221,7 +221,7 @@ def main(models: Sequence[str] = (), *, devices: Sequence[str] = ("gpu", "cpu"),
 
     store = _catalog_store()
     catalog = store.current()
-    config = ConfigStore(paths.SETTINGS)
+    config = settings_store()
     config.load()
     client = Ollama(config.settings.ollama.url)
     try:
@@ -294,7 +294,7 @@ def main(models: Sequence[str] = (), *, devices: Sequence[str] = ("gpu", "cpu"),
         try:
             config.save_value("llm.gpu_model", gpu)
             config.save_value("llm.cpu_model", cpu)
-            print("Saved to settings.yaml.")
+            print(f"Saved to {config.path}.")
         except ConfigError as error:
             print(f"Couldn't save: {error}")
             return 1
@@ -487,7 +487,7 @@ def runtime_table(rows: Sequence[RuntimeRow]) -> str:
 
 def runtimes(names: Sequence[str], *, cases: int = 36, rounds: int = 2) -> int:
     """Ollama vs llama-server on the GPU model, ``rounds`` times back to back; prints the table and the verdict."""
-    config = ConfigStore(paths.SETTINGS)
+    config = settings_store()
     config.load()
     model = config.settings.llm.gpu_model
     client = Ollama(config.settings.ollama.url)

@@ -400,7 +400,7 @@ def _print_score(score: SetScore, out) -> None:
 
 def run_set(folder: Path, backends: Sequence[str] = ("parakeet",), out=print) -> int:
     """Score the recorded command set with each backend on the same speech segments."""
-    from ..config import ConfigStore
+    from ..config import settings_store
 
     items = find_set(folder)
     if not items:
@@ -410,7 +410,7 @@ def run_set(folder: Path, backends: Sequence[str] = ("parakeet",), out=print) ->
     prepared = [(line, segment(read_wav(wav), vad)[0]) for line, wav in items]
     vocab = VocabFile(paths.VOCAB).current()
     aliases = parse_aliases(paths.ALIASES.read_text(encoding="utf-8-sig"))
-    settings = ConfigStore(paths.SETTINGS).load()
+    settings = settings_store().load()
     wake = WakeName.of(settings.wake_name, settings.wake_spellings)
     out(f"nova bench-stt --set · {len(items)} recorded commands in {folder} "
         f"({sum(line.has_wake for line, _ in items)} start with \"{settings.wake_name}\")")

@@ -4,7 +4,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "config"
-SETTINGS = CONFIG / "settings.yaml"
+SETTINGS = CONFIG / "settings.local.yaml"  # his settings: git-ignored, made from the shipped copy on first run
+SHIPPED_SETTINGS = CONFIG / "settings.yaml"  # the defaults as shipped: equal to config.DEFAULT_YAML (a test checks)
 VOCAB = CONFIG / "vocab.yaml"
 ALIASES = CONFIG / "aliases.yaml"
 DATA = ROOT / "data"

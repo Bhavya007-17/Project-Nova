@@ -165,8 +165,10 @@ No mic handy? `uv run nova say "fusion on the left, claude on the right"` runs t
 
 Everything is in `config/`, reloaded within a second of saving:
 
-- `settings.yaml` — wake name, triggers, fallback chord, mic, LLM models and device, keep-alive, whether logs keep
-  transcripts, dictation cleanup.
+- `settings.local.yaml` — wake name, triggers, fallback chord, mic, LLM models and device, keep-alive, whether logs
+  keep transcripts, dictation cleanup. Your own copy, git-ignored: the first run makes it from the shipped
+  `settings.yaml` (the defaults), so edit `settings.local.yaml` and leave `settings.yaml` alone. The tray's
+  "Open settings" and `nova doctor` name it.
 - `aliases.yaml` — short names for apps and sites ("canvas" → your Canvas URL, "fusion" → Autodesk Fusion).
 - `vocab.yaml` — names speech-to-text should spell right.
 
@@ -235,7 +237,7 @@ own session, demoed live, then committed. The agent guide is [`AGENTS.md`](AGENT
 ```
 nova/            the app: speech, triggers, island, brain (tier 0 / tier 1), actions, chrome, dictation
 extension/       Chrome extension (MV3) + native-messaging host + self-test
-config/          settings.yaml, aliases.yaml, vocab.yaml
+config/          settings.yaml (shipped defaults), settings.local.yaml (yours), aliases.yaml, vocab.yaml
 docs/            SPEC.md, stage prompts, DEPS.md, GOTCHAS.md, intent eval, images
 scripts/         setup.ps1, get_models.py, island_screenshots.py
 tests/           unit tests for the pure logic
