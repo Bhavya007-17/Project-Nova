@@ -434,7 +434,7 @@ _TEMPLATES: list[tuple[re.Pattern[str], Callable[[re.Match], Step | None]]] = [
         (r"(?:play )?(?:the )?(?:previous|last) (?:song|track|video)|go back a (?:song|track)",
          lambda m: step("media", op="prev")),
         # dictation and listening
-        (r"(?:start|begin|turn on)(?: (?:the|a))? dictation|start dictating|dictation on",
+        (r"(?:start|begin|turn on)(?: (?:the|a))? dictation|start dictating|dictation(?: on| mode)|(?:start|begin) typing",
          lambda m: step("dictation", op="start")),
         (r"(?:stop|end|turn off)(?: the)? dictation|stop dictating|dictation off", lambda m: step("dictation", op="stop")),
         (r"(?:paste|type|insert|put)(?: in| back)? (?:my|the) (?:last|previous|latest) dictation(?: again| back)?"
@@ -1435,7 +1435,12 @@ def parse(text: str, catalog: Catalog, *, strict: bool = False, running: Iterabl
         if verb is not None and verb[0] in ("type", "search", "click"):
             start_tok = clause.first + lead + verb[1]
             if start_tok > clause.last:
-                return None
+                if words != ("type",) or strict or i + 1 < len(clauses):
+                    return None
+                items.append(step("dictation", op="start"))  # "type" and nothing more: let him dictate (fix F3)
+                st.family = None
+                i += 1
+                continue
             if words[0] == "write" and len(words) > verb[1] and words[verb[1]] in _NEW_WORK:
                 return None  # "write me a poem": work for Claude, not typing (Tier 1 decides)
             begin, end, i = _payload(text, toks, start_tok, clauses, i, st)

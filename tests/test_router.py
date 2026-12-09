@@ -458,3 +458,10 @@ def test_in_a_talk_a_sound_alike_guess_about_nothing_named_is_dropped():
     assert guess.plan is None and guess.quiet
     keyed = Router(FakeTier1(IGNORE)).route("can you sort these out", EMPTY, CATALOG, talk=True, via="key")
     assert keyed.plan.kind == "clarify" and keyed.plan.guess
+
+
+
+def test_in_a_talk_type_alone_starts_dictation():
+    for said in ("type", "Type.", "start typing", "dictation mode"):
+        routed = talk(said)
+        assert routed.tier == "0" and [s.action for s in routed.plan.steps] == ["dictation"] and not routed.quiet
