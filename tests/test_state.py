@@ -133,16 +133,17 @@ def test_hold_talk_release_is_accepted():
     run(heard(1, "I'm gonna open a restaurant someday", 2.7))
     command = run.has(Command)[0]
     assert command.decision.accepted and command.decision.via == "key" and command.utterance == 1
-    assert run.state is State.THINKING
+    assert run.state is State.THINKING and run.m.talk is not None  # fix F3: the hold opened a talk
     run(Done(True, 2.9))
-    assert run.state is State.DONE and run.m.follow_up_until == 2.9 + FOLLOW_UP_S
+    assert run.state is State.DONE and run.m.follow_up_until == 0.0  # the talk listens, not the 8 s window
     run(Tick(2.9 + DONE_S))
-    assert run.state is State.IDLE
+    assert run.state is State.IDLE and run.m.talk is not None
 
 
-def test_hold_released_before_any_speech_goes_back_to_idle():
+def test_hold_released_before_any_speech_still_opens_a_session():
     run = Run()(Press("copilot", 1.0), Release("copilot", 1.6, 0.6, hold=True))
     assert run.state is State.IDLE and not run.has(EndUtterance)
+    assert run.m.talk.via == "copilot" and talk_events(run.effects, "opened")[0].closes_at == pytest.approx(31.6)
 
 
 def test_speech_that_started_just_before_the_press_belongs_to_the_key():
@@ -361,16 +362,26 @@ def test_off_expects_nothing():
 # --- never drop him: what passes the gate while Nova is busy runs next (SPEC §5) ---------------------------
 
 
-def keyed(text, at=1.0, utterance=1, run=None):
-    """A held-key command (one command, no talk session): its final arrives at ``at``."""
+def keyed(text, at=1.0, utterance=1, run=None, key="copilot"):
+    """A held-key command: its final arrives at ``at``. It opens a talk (fix F3) and is that talk's first command."""
     run = run or Run()
-    return run(Press("copilot", at - 0.8), SpeechStart(utterance, at - 0.7), Release("copilot", at - 0.3, 0.5, hold=True),
+    return run(Press(key, at - 0.8), SpeechStart(utterance, at - 0.7), Release(key, at - 0.3, 0.5, hold=True),
                SpeechEnd(utterance, "key", at - 0.3), heard(utterance, text, at))
 
 
+def alone(text, at=1.0):
+    """A command running outside any talk session, the way an always-listening one runs: 07a's follow-up window and
+    queue. (Before fix F3 a hold was such a command; the machine is set up from one, minus the talk it now opens.)"""
+    run = keyed(text, at)
+    run.m = replace(run.m, talk=None, talk_command=False, spoken=tuple(replace(s, talk=False) for s in run.m.spoken))
+    run.effects = tuple(e for e in run.effects if not isinstance(e, TalkEvent))
+    run.all = [e for e in run.all if not isinstance(e, TalkEvent)]
+    return run
+
+
 def busy(at=1.0):
-    """ "open Chrome" was held-key accepted (no session) and the brain is acting on it."""
-    return keyed("open Chrome", at)(Progress(State.ACTING, at + 0.1))
+    """ "open Chrome" runs outside a talk session (07a) and the brain is acting on it."""
+    return alone("open Chrome", at)(Progress(State.ACTING, at + 0.1))
 
 
 def test_a_command_said_while_nova_is_busy_runs_next():
@@ -492,7 +503,7 @@ def test_esc_clears_the_queue():
 
 
 def test_a_command_that_was_not_one_after_all_lets_the_next_run():
-    run = keyed("do the thing", 1.0)(heard(2, "open spotify", 1.5))
+    run = alone("do the thing", 1.0)(heard(2, "open spotify", 1.5))
     run(Progress(State.IDLE, 1.8, "not a command"))
     assert run.state is State.THINKING and run.has(Command)[0].utterance == 2
 
@@ -526,6 +537,7 @@ def test_empty_final_ends_a_key_session():
     run = Run()(Press("copilot", 1.0), SpeechStart(1, 1.1), Release("copilot", 2.0, 1.0, hold=True),
                 SpeechEnd(1, "key", 2.0), heard(1, "", 2.2))
     assert run.state is State.IDLE and run.has(Ignored)[0].decision.via == "empty"
+    assert talk_events(run.effects, "opened")[0].closes_at == pytest.approx(2.2 + TALK_IDLE_S)  # fix F3: a hold opens one
 
 
 def test_speech_cancelled_under_a_session_ends_it():
@@ -559,7 +571,7 @@ def test_confirm_takes_answers_and_times_out():
 
 
 def asking(kind=State.CONFIRM, at=10.0):
-    return keyed("send it", at - 0.5)(Progress(kind, at))  # outside a session: a press interrupts at once
+    return alone("send it", at - 0.5)(Progress(kind, at))  # outside a session: a press interrupts at once
 
 
 def test_a_tiny_clip_that_began_before_the_question_never_answers_it():
@@ -769,7 +781,7 @@ def test_speech_that_began_while_nova_worked_is_a_follow_up():
 
 
 def thinking(at=1.0):
-    return keyed("open the thing", at)  # outside a session: the key interrupts at the press
+    return alone("open the thing", at)  # outside a session: the key interrupts at the press
 
 
 def test_a_request_warming_up_is_not_timed_out_at_ten_seconds():
@@ -872,12 +884,36 @@ def test_a_tap_opens_a_talk_session():
     assert next_deadline(run.m) == pytest.approx(1.15 + TALK_IDLE_S - TALK_WARN_S)
 
 
-def test_a_hold_is_one_command_without_a_session():
-    run = keyed("open notepad", 2.0)
-    assert run.has(Command)[0].decision.via == "key" and run.m.talk is None
-    run(Done(True, 2.5))
-    assert run.state is State.DONE and run.m.follow_up_until == 2.5 + FOLLOW_UP_S
-    assert not talk_events(run.all) and not outputs(run.m).talking
+@pytest.mark.parametrize("key", ["copilot", "chord"])
+def test_a_hold_opens_a_session_and_its_words_are_the_first_command(key):
+    run = Run()(Press(key, 1.2), SpeechStart(1, 1.3), Release(key, 1.7, 0.5, hold=True), SpeechEnd(1, "key", 1.7))
+    assert run.m.talk is None  # the talk opens with the command, like "Nova, <command>"
+    run(heard(1, "open notepad", 2.0))
+    decision = run.has(Command)[0].decision
+    assert decision.via == "key" and decision.text == "open notepad" and decision.talk and run.m.talk_command
+    opened = talk_events(run.effects, "opened")[0]
+    assert run.effects[0] == opened and opened.why == key and opened.closes_at is None  # paused while it runs
+    assert run.m.talk.via == key and outputs(run.m).talking and not outputs(run.m).held
+    run(Progress(State.ACTING, 2.1), Done(True, 2.5))
+    assert run.state is State.DONE and run.m.follow_up_until == 0.0  # the session, not the 8 s follow-up
+    assert talk_events(run.effects, "resumed")[0].closes_at == pytest.approx(2.5 + TALK_IDLE_S)
+    say(run, 2, "make it full screen", 4.0)
+    assert run.has(Command)[0].decision.via == "talk"  # the session stays open after the release
+
+
+def test_what_he_says_right_after_the_release_is_a_clause_of_the_new_session():
+    run = Run()(Press("copilot", 1.0), SpeechStart(1, 1.1), Release("copilot", 1.6, 0.6, hold=True),
+                SpeechEnd(1, "key", 1.6), SpeechStart(2, 1.8))  # he goes on before the first final is in
+    run(heard(1, "open notepad", 1.9), Progress(State.ACTING, 2.0), SpeechEnd(2, "silence", 2.4))
+    run(heard(2, "make it full screen", 2.6))
+    queued = run.has(Queued)[0].decision
+    assert queued.via == "talk" and queued.text == "make it full screen" and run.m.queue[0].talk
+
+
+def test_a_hold_whose_speech_ended_before_the_release_still_opens_a_session():
+    run = Run()(Press("copilot", 1.0), SpeechStart(1, 1.1), SpeechEnd(1, "silence", 1.8))
+    run(Release("copilot", 2.5, 1.5, hold=True), heard(1, "open notepad", 2.6))
+    assert run.has(Command)[0].decision.talk and run.m.talk is not None and run.m.talk_command
 
 
 def test_the_name_alone_opens_a_session():
@@ -1010,20 +1046,28 @@ def test_a_tap_mid_sentence_finishes_it_and_its_clauses_run():
     assert run.has(Command)[0].decision.text == "open notepad" and run.has(Queued)[0].decision.talk
 
 
-def test_a_hold_inside_a_session_interrupts_on_release():
+@pytest.mark.parametrize("key", ["copilot", "chord"])
+def test_a_hold_inside_a_session_is_one_clause_in_order(key):
     run = talking(1.0)
     say(run, 1, "open notepad and then create a new note", 2.0)
-    run(Progress(State.ACTING, 3.1), Press("copilot", 5.0), SpeechStart(2, 5.1))
-    assert run.state is State.ACTING and not run.has(Cancelled)  # nothing is cancelled at the press
-    run(Release("copilot", 6.0, 1.0, hold=True))
-    assert run.has(Cancelled)[0].why == "superseded" and run.has(EndUtterance)
-    assert run.has(Dropped)[0].why == "replaced by a new command" and run.has(Skipped)[0].texts == ("create a new note",)
-    assert run.state is State.LISTENING and run.m.session.utterance == 2 and run.m.queue == ()
-    run(SpeechEnd(2, "key", 6.0))
-    assert run.state is State.THINKING
-    run(heard(2, "close spotify", 6.2))
+    run(Progress(State.ACTING, 3.1), Press(key, 5.0), SpeechStart(2, 5.1))
+    assert run.state is State.ACTING and outputs(run.m).held and not run.has(Cancelled)
+    run(Release(key, 6.0, 1.0, hold=True))
+    assert run.effects == (EndUtterance(),) and run.state is State.ACTING  # nothing cancelled, nothing dropped
+    assert run.m.talk is not None and not outputs(run.m).held
+    run(SpeechEnd(2, "key", 6.0), heard(2, "close spotify and open chrome", 6.2))
+    queued = run.has(Queued)[0].decision
+    assert queued.via == "key" and queued.talk and queued.text == "close spotify and open chrome"  # one clause
+    assert [w.decision.text for w in run.m.queue] == ["create a new note", "close spotify and open chrome"]
+    run(Done(True, 7.0))
+    assert run.has(Command)[0].decision.text == "create a new note"
+    run(Done(True, 8.0))
+    assert run.has(Command)[0].decision.via == "key" and run.m.talk is not None
+    # Nothing running: what he held the key for runs at once, with the key's authority (no gate, no small talk).
+    run = talking(1.0)(Press(key, 5.0), SpeechStart(1, 5.1), Release(key, 6.0, 1.0, hold=True),
+                       SpeechEnd(1, "key", 6.0), heard(1, "the blue one", 6.2))
     decision = run.has(Command)[0].decision
-    assert decision.via == "key" and decision.text == "close spotify" and run.m.talk is not None
+    assert decision.via == "key" and decision.text == "the blue one" and decision.talk and run.state is State.THINKING
     # A hold with nothing said changes nothing.
     run = talking(1.0)(Press("copilot", 5.0), Release("copilot", 6.0, 1.0, hold=True))
     assert run.state is State.IDLE and run.m.talk is not None and not run.effects
