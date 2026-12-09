@@ -1175,6 +1175,16 @@ def test_a_pick_still_answers_a_talk_question():
         assert run.has(Answer)[0].text == answer and not run.has(Cancelled) and run.state is State.CLARIFY
 
 
+def test_a_one_choice_talk_question_takes_yes_and_gives_way_to_a_command():
+    run = talking(1.0)
+    say(run, 1, "can you put notepad up", 9.0)
+    run(Progress(State.CLARIFY, 11.0, choices=("Open Notepad",)))  # "Open Notepad?" inside a talk
+    say(run, 2, "okay", 12.0)
+    assert run.has(Answer)[0].text == "okay" and run.state is State.CLARIFY
+    say(run, 3, "open chrome", 14.0)
+    assert run.has(Cancelled)[0].why == "dismissed" and run.has(Command)[0].decision.text == "open chrome"
+
+
 def test_small_talk_neither_answers_nor_dismisses_a_talk_question():
     run = questioned()
     say(run, 2, "hmm", 12.0)

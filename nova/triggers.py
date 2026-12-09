@@ -339,8 +339,8 @@ class Triggers:
     def _answer_key(self, event: TriggerEvent, now: float) -> None:
         """Enter / 1-4 from the hook while the island asks: the same as clicking it."""
         asking = outputs(self._machine).asking
-        if asking == "confirm" and event.key == "enter":
-            self._bus.publish(IslandAction("yes", now, via="key"))
+        if event.key == "enter" and (asking == "confirm" or asking == "clarify" and len(self._machine.choices) == 1):
+            self._bus.publish(IslandAction("yes", now, via="key"))  # a one-choice question ("Open Notepad?") too
         elif asking == "clarify" and event.key.isdigit():
             self._bus.publish(IslandAction("choice", now, index=int(event.key) - 1, via="key"))
 

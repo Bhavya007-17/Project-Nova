@@ -111,6 +111,11 @@ def test_settle_yes_no_and_no_means_cancelled():
     assert yes.plan.steps == (step("open_app", app="Notepad"),)
     no = router.settle(routed, "I kinda want notepad up", EMPTY, CATALOG, Asker(confirm=False))
     assert no.plan is None and no.cancelled
+    # In a talk the same question is a Clarify with its one choice (fix F3): the next clause can move on from it.
+    asker = Asker(choose=0)
+    talked = router.settle(routed, "I kinda want notepad up", EMPTY, CATALOG, asker, via="talk")
+    assert asker.asked == [("choose", routed.plan.question, routed.plan.choices)] and len(routed.plan.choices) == 1
+    assert talked.plan.steps == (step("open_app", app="Notepad"),)
 
 
 def test_the_models_question_goes_back_to_it_with_his_answer():

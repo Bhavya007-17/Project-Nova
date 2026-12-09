@@ -261,8 +261,8 @@ class Router:
         while plan is not None and plan.kind == "clarify":
             asked = "clarify"
             if plan.options:
-                if len(plan.choices) == 1:  # "Open Notepad?": yes / no
-                    index = 0 if asker.confirm(plan.question) else None
+                if len(plan.choices) == 1 and via != "talk":  # "Open Notepad?": yes / no
+                    index = 0 if asker.confirm(plan.question) else None  # in a talk: a Clarify the next clause can leave
                 else:
                     index = asker.choose(plan.question, plan.choices)
                 chosen = plan.option(index) if index is not None else None
