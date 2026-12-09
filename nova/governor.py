@@ -165,7 +165,8 @@ class Governor:
                     and current.model in (llm.gpu_model, llm.cpu_model)):
                 return current
             resident = self._resident(llm.gpu_model) if llm.device == "auto" else False
-            choice = decide(llm, free_gb=self._vram(), need_gb=self.need_gb(llm.gpu_model), resident=resident)
+            choice = self._pulled(llm, decide(llm, free_gb=self._vram(), need_gb=self.need_gb(llm.gpu_model),
+                                              resident=resident))
             if current is not None and current.model != choice.model:
                 self._unload(current.model)
             if choice != current:
@@ -173,6 +174,17 @@ class Governor:
             self._current = choice
             self._fresh_at = now
             return choice
+
+    def _pulled(self, llm: Llm, choice: Choice) -> Choice:
+        """Never a model that isn't in Ollama's store while the other one is (fix F1b): GPU model missing -> the CPU
+        model; CPU model missing -> the GPU model, on the CPU when ``decide`` said the GPU has no room. Neither in the
+        store: the choice stands (Ollama may answer for both, from its own folder). ``llm.device`` set: his choice."""
+        if llm.device != "auto" or llm.gpu_model == llm.cpu_model or self._resolve(choice.model) is not None:
+            return choice
+        other = llm.cpu_model if choice.model == llm.gpu_model else llm.gpu_model
+        if self._resolve(other) is None:
+            return choice
+        return Choice(other, choice.device if other == llm.gpu_model else "cpu", f"{choice.model} isn't pulled")
 
     def _unload(self, model: str) -> None:
         try:

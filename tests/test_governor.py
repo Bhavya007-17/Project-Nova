@@ -173,3 +173,41 @@ def test_close_unloads_novas_model():
     g.choose()
     g.close()
     assert client.unloaded == ["big:4b"]
+
+
+# --- a device whose model isn't pulled is never picked (fix F1b) ---------------------------------------------------
+
+
+def stored_only(*names):
+    from nova.brain.store import Local
+
+    return lambda name: Local(name, "m.gguf", None, int(2.5 * GB), "qwen35", "Q4_K_M") if name in names else None
+
+
+def test_the_gpu_model_not_pulled_means_the_cpu_model_even_with_room_on_the_gpu():
+    g = Governor(FakeClient(), lambda: LLM, vram=lambda: 6.0, clock=lambda: 0.0, resolve=stored_only("small:2b"))
+    choice = g.choose()
+    assert (choice.model, choice.device) == ("small:2b", "cpu") and "big:4b isn't pulled" in choice.why
+
+
+def test_the_cpu_model_not_pulled_means_the_gpu_model_on_the_cpu_when_the_gpu_is_full():
+    g = Governor(FakeClient(), lambda: LLM, vram=lambda: 0.5, clock=lambda: 0.0, resolve=stored_only("big:4b"))
+    choice = g.choose()
+    assert (choice.model, choice.device) == ("big:4b", "cpu") and choice.options["num_gpu"] == 0
+    assert "small:2b isn't pulled" in choice.why
+
+
+def test_both_pulled_or_neither_leaves_the_choice_to_vram():
+    for resolve in (stored_only("big:4b", "small:2b"), stored_only()):  # neither: Ollama may answer for both
+        assert Governor(FakeClient(), lambda: LLM, vram=lambda: 6.0, clock=lambda: 0.0,
+                        resolve=resolve).choose().model == "big:4b"
+        assert Governor(FakeClient(), lambda: LLM, vram=lambda: 0.5, clock=lambda: 0.0,
+                        resolve=resolve).choose().model == "small:2b"
+
+
+def test_a_forced_device_is_left_alone():
+    from dataclasses import replace
+
+    llm = replace(LLM, device="gpu")
+    g = Governor(FakeClient(), lambda: llm, vram=lambda: 6.0, clock=lambda: 0.0, resolve=stored_only("small:2b"))
+    assert g.choose().model == "big:4b"  # what he asked for; the status says it can't run
