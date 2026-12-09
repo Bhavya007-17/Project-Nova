@@ -325,6 +325,7 @@ class Spoken:
     ended: float | None = None  # None: still talking
     follow_up: bool = False  # he began inside the follow-up window (or while Nova worked on his command)
     talk: bool = False  # he began it while a talk session was open: its final is split into clauses
+    dropped: bool = False  # begun in a talk that closed before a new one opened: its final is let go (fix F3)
     heard: bool = False  # its final arrived (or was given up on)
     keyed: str | None = None  # he held this key for it inside a talk: one clause with the key's authority (fix F3)
 
@@ -592,18 +593,26 @@ def _talk_busy(m: Machine) -> bool:
             or bool(m.queue))
 
 
-def _open_talk(m: Machine, at: float, via: str, *, running: bool, marks_from: float) -> tuple[Machine, TalkEvent]:
-    """Open a talk. Every utterance he began from ``marks_from`` on is one of its clauses; no follow-up window."""
+def _open_talk(m: Machine, at: float, via: str, *, running: bool,
+               marks_from: float) -> tuple[Machine, tuple[Effect, ...]]:
+    """Open a talk. Every utterance he began from ``marks_from`` on is one of its clauses; no follow-up window.
+
+    What a tap-closed talk left behind goes, without a word (fix F3): its waiting clauses and the finals of what he
+    began in it. They point at that talk's steps, and the new talk starts with nothing to point at."""
     talk = Talk(via, at, m.idle_s, since=None if running else at)
-    spoken = tuple(replace(s, talk=True) if s.started >= marks_from else s for s in m.spoken)
-    return (replace(m, talk=talk, spoken=spoken, follow_up_until=0.0),
-            TalkEvent("opened", via, talk.closes_at()))
+    left = tuple(w for w in m.queue if w.talk and w.since < marks_from)
+    spoken = tuple(replace(s, talk=True) if s.started >= marks_from
+                   else replace(s, dropped=True) if s.talk and not s.heard else s for s in m.spoken)
+    queue = tuple(w for w in m.queue if not (w.talk and w.since < marks_from))
+    dropped = tuple(Dropped(w.decision, w.utterance, "a new session opened") for w in left)
+    return (replace(m, talk=talk, spoken=spoken, queue=queue, follow_up_until=0.0),
+            (TalkEvent("opened", via, talk.closes_at()), *dropped))
 
 
 def _opening(result: Step, at: float, via: str, *, marks_from: float) -> Step:
     """``result`` plus an open talk, announced before anything else so the pill is up before the state moves."""
     m, opened = _open_talk(result.machine, at, via, running=_talk_busy(result.machine), marks_from=marks_from)
-    return Step(m, (opened, *result.effects))
+    return Step(m, (*opened, *result.effects))
 
 
 def _close_talk(m: Machine, at: float, why: str, *, forget_pending: bool) -> Step:
@@ -843,7 +852,7 @@ def _release(m: Machine, e: Release) -> Step:
     # A tap opens a talk session (SPEC §5): what he is already saying is its first clause.
     idle = _idle(m, "talk session")
     m, opened = _open_talk(idle.machine, e.at, session.trigger, running=False, marks_from=e.at - e.held - CLAIM_S)
-    return Step(m, (opened, *idle.effects))
+    return Step(m, (*opened, *idle.effects))
 
 
 def _double(m: Machine, e: DoubleTap) -> Step:
@@ -919,6 +928,11 @@ def _wake_heard(m: Machine, e: WakeHeard) -> Step:
 
 def _heard(m: Machine, e: Heard) -> Step:
     m = replace(m, spoken=tuple(replace(s, heard=True) if s.utterance == e.utterance else s for s in m.spoken))
+    said = spoken(m, e.utterance)
+    if said is not None and said.dropped:  # said in a talk that is gone: a new one opened since (fix F3)
+        heard = e.text.strip()
+        return Step(m, (Ignored(Decision(False, "closed", heard, heard, "said in a session that has closed"),
+                                e.utterance),))
     if m.state is State.DICTATING:
         text, stop = split_stop(e.text)
         typed = (Dictated(text, e.utterance),) if text.strip() else ()

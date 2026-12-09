@@ -1377,6 +1377,30 @@ def test_a_final_begun_in_the_session_counts_after_a_tap_close():
     assert run.has(Ignored)[0].decision.via == "needs-name"
 
 
+def test_a_new_session_drops_what_the_last_one_left_waiting():
+    run = talking(1.0)
+    say(run, 1, "open notepad and then create a new note", 2.0)
+    tap(run, 4.0)  # the talk closes; "open notepad" runs on, "create a new note" waits
+    run(SpeechStart(2, 5.0), SpeechEnd(2, "silence", 5.5), heard(2, "Nova", 5.7))
+    assert talk_events(run.effects, "opened") and run.m.talk is not None and not run.has(Cancelled)
+    dropped = run.has(Dropped)
+    assert [d.decision.text for d in dropped] == ["create a new note"] and not dropped[0].stale
+    assert not run.has(Skipped)  # quietly: he moved on
+    say(run, 3, "open chrome", 6.0)
+    run(Done(True, 7.5))
+    assert run.has(Command)[0].decision.text == "open chrome"
+
+
+def test_a_new_session_drops_a_final_of_the_last_one_still_on_its_way():
+    run = talking(1.0)(SpeechStart(1, 2.0), SpeechEnd(1, "silence", 2.8))
+    tap(run, 3.0)
+    run(SpeechStart(2, 3.5), SpeechEnd(2, "silence", 4.5), heard(2, "Nova, open chrome", 4.7))
+    assert run.has(Command)[0].decision.text == "open chrome"
+    run(heard(1, "type hello", 4.9))
+    assert not run.has(Command) and not run.has(Queued) and run.has(Ignored)[0].decision.via == "closed"
+    assert run.m.queue == ()
+
+
 @pytest.mark.parametrize(("env", "refused"), [(replace(ENV, speakers=True), "speakers"),
                                               (replace(ENV, mic_busy="Teams"), "mic-busy")])
 def test_the_name_keeps_its_authority_inside_a_session(env, refused):
