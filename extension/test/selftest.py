@@ -1,10 +1,11 @@
 """Stage 06 self-test: the real brain (Tier 0 [+ Tier 1 with --llm] -> executor -> hands -> extension) on the local
-test page and a fake Canvas, in Chrome for Testing with the extension loaded (a throwaway profile; your Chrome is
-not touched). Prints each command's result and the page-map / click latencies.
+test page and a fake Canvas, in Chrome for Testing with the extension loaded (a throwaway profile). Prints each
+command's result and the page-map / click latencies.
 
     uv run python extension/test/selftest.py [--llm] [--chrome PATH] [--keep]
 
-Needs: Chrome for Testing (Playwright's, found automatically) and the tray app not running (it holds the pipe).
+Needs: Chrome for Testing (Playwright's, found automatically), the tray app not running (it holds the pipe) and his
+Chrome closed (its extension would connect to the test's pipe and take commands meant for the test).
 Registers the native host for Chrome for Testing while it runs and removes it after. Serves the test files and the
 fake Canvas on 127.0.0.1 (a random port) for the run only.
 """
@@ -35,6 +36,7 @@ from nova.actions.chrome import Chrome, ChromeHands  # noqa: E402
 from nova.actions.native import ActionError  # noqa: E402
 from nova.actions.context import snapshot  # noqa: E402
 from nova.actions.hands import NovaControls, WindowsHands  # noqa: E402
+from nova.brain import meaning
 from nova.brain.brain import Command, handle  # noqa: E402
 from nova.brain.executor import Executor  # noqa: E402
 from nova.brain.router import Router  # noqa: E402
@@ -137,6 +139,11 @@ def main() -> int:
     if cft is None or not cft.is_file():
         print("Chrome for Testing not found (pass --chrome PATH)")
         return 2
+    others = sorted({w.exe for w in native.app_windows() if w.exe.lower().endswith("\\chrome.exe")
+                     and w.exe.lower() != str(cft.resolve()).lower()})
+    if others:  # its Nova extension would connect to this test's bridge, and the test would drive his tabs
+        print(f"Close Chrome first ({others[0]}): its Nova extension would take this test's commands.")
+        return 2
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
@@ -171,6 +178,7 @@ def main() -> int:
 
             _, tier1 = brain_parts(store)
             router = Router(tier1, page=hands_chrome.page_rows)
+            hands.page_meaning = meaning.page_asker(tier1)  # the click ladder's model rung (fix F4)
         else:
             router = Router(page=hands_chrome.page_rows)
         tab = TabInfo.of(bridge.request("tabs.active")["tab"])  # the hello may not be in yet
@@ -195,6 +203,17 @@ def main() -> int:
 
         clicks: list[float] = []
         totals: list[float] = []
+
+        def answered(record) -> str:
+            rung = next((s.get("click_rung") for s in record.get("steps") or () if s.get("click_rung")), None) or {}
+            return str(rung.get("answered") or "")
+
+        def started_within(record, ms: float) -> bool:
+            start = record.get("start_ms")
+            if start is None or start > ms:
+                print(f"      (first action began at {start} ms, over {ms:.0f} ms; rungs {record.get('steps')})")
+                return False
+            return True
 
         def run(said, expect=None, *, confirms=(), choices=(), want_ok=True, check=None):
             nonlocal failures
@@ -233,7 +252,12 @@ def main() -> int:
         run("scroll down")
         run("scroll to the comments")
         run("scroll to the top")
-        run("click purple elephant", want_ok=False, check=lambda r: r["detail"].startswith("Couldn't find"))
+        # Fix F4: numbers said as words; a miss with Chrome in front ends in numbers, not "Couldn't find".
+        run("click on forty hours", "40 hours", check=lambda r: started_within(r, 300))
+        run("click episode three", "episode 3", check=lambda r: started_within(r, 300))
+        run("click on first place", "1st place", check=lambda r: started_within(r, 300))
+        run("click purple elephant", check=lambda r: "don't see" in r["detail"] and answered(r) == "numbers")
+        hands.pointer.hide()
         run("go to canvas", check=lambda r: r["detail"].startswith("Opened"))
         run("what's due this week", choices=[None], check=lambda r: r["detail"].startswith("3 due this week"))
         run("click on my assignment for today", check=lambda r: r["detail"] == "Opened HW 5")
@@ -250,6 +274,15 @@ def main() -> int:
             run("could you take me down to where the comments are")
             run("do I have anything for physics due this week", choices=[0],
                 check=lambda r: r["detail"] == "Opened Lab 3 report")
+            # Fix F4: a paraphrase the page map can't name: the model (warm by now, as in the app) picks a row
+            # within the click's 1.5 s.
+            back = TabInfo.of(bridge.request("tabs.active")["tab"])  # Lab 3 opened in this tab (same host)
+            bridge.request("tabs.navigate", {"tabId": back.id, "url": f"{base}/page.html"})
+            api.wait(back, timeout=10, url_prefix=f"{base}/page.html")
+            api.front(back)
+            time.sleep(0.5)
+            run("click on the mailing list options", "newsletter", confirms=[True],
+                check=lambda r: answered(r) == "model" and started_within(r, 1500))
         print()
         print(f"page.map round trip (test page, {len(maps)}x): p50 {statistics.median(maps):.1f} ms, "
               f"max {max(maps):.1f} ms")

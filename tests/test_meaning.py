@@ -128,3 +128,10 @@ def test_page_asker_unsure_when_the_row_shares_no_word_and_none_without_a_pick()
     assert meaning.page_asker(out_of_range)("x", PAGE_ROWS, 1.2) is None
     cold = FakeTier1(Thought(act({"action": "page_click", "description": "x", "element": 1})), ready=None)
     assert meaning.page_asker(cold)("rain", PAGE_ROWS, 1.2) is None and not cold.calls
+
+
+def test_shape_names_what_the_model_answered_without_its_words():
+    data = act({"action": "page_fill", "description": "the secret words", "element": 1, "text": "more words"})
+    assert meaning._shape(data) == "act: page_fill#1"
+    assert meaning._shape({"kind": "clarify", "steps": [], "question": "which one?"}) == "clarify: "
+    assert meaning._shape(None) == "no plan"

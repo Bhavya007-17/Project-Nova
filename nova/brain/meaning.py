@@ -100,7 +100,7 @@ def page_asker(tier1: _Thinks) -> Callable[[str, Sequence[str], float], Answer]:
             return None
         answer = parse(thought.data, "page_click")
         if answer is None or not 1 <= answer[0] <= len(lines):
-            _log.info("page pick: %r -> no row in %.0f ms", name, thought.ms)
+            _log.info("page pick: %r -> no row in %.0f ms (%s)", name, thought.ms, _shape(thought.data))
             return None
         row = lines[answer[0] - 1].split(" ", 1)[-1]  # "3 button: Manage newsletter [Account]" without its number
         if not any(rows.shares_word(said, row) for said in (name, _described(thought.data))):
@@ -109,6 +109,15 @@ def page_asker(tier1: _Thinks) -> Callable[[str, Sequence[str], float], Answer]:
         return answer
 
     return pick
+
+
+def _shape(data: Any) -> str:
+    """What the model answered, without its words: kind and each step's action / element ("act: ui_click#-")."""
+    if not isinstance(data, dict):
+        return "no plan"
+    steps = data.get("steps") if isinstance(data.get("steps"), list) else []
+    return f"{data.get('kind')}: " + ", ".join(
+        f"{st.get('action')}#{st.get('element', '-')}" for st in steps if isinstance(st, dict))
 
 
 def _described(data: Any) -> str:
