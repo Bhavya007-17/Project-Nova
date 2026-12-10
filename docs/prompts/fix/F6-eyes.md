@@ -29,7 +29,7 @@ Facts (checked 2026-12-01 and 2026-12-02):
   OmniParser v2 (0.6–0.8 s per frame on A100/4090) only lists elements; a model still has to choose.
 - **His planner bench:** `qwen3.5:4b` is the only model ≥ 90 % on his phrasings.
 
-## What is already there (main @ `stable-2026-12`; find things by name)
+## What is already there (main after F5; find things by name)
 - **Capture:** `nova/actions/capture.py` and `screen.py` (mss).
 - **Pointing:** `Pointer` in `pointing.py` (UIA locate, WinRT OCR, numbers) and `brain/meaning.py` (the model picks among rows).
 - **07d:** the ring overlay and the task loop (`brain/task.py`).

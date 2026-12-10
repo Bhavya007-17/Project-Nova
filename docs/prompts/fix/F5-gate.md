@@ -4,6 +4,8 @@
 **Goal:** prove on his laptop that Nova works all day before calling it fixed. Make the docs say what's true, and leave a tag to roll back to. No stage merges again without its live demo.
 **Branch:** `fix/f5-gate` from `origin/main`.
 
+**Status (2026-12-10): closed without its live runs, his call.** Built: `config/latency_budgets.yaml`, `nova latency --since <time> --check`, and the docs made true after F1–F4b. A 57-min podcast run held up (hook 0 late, RSS flat, 2.2 decode-s/min) but carried no commands, so the soak is not passed. The 30-min soak, the live script below and F4b's demo run together in F7 (not written yet); the `stable-2026-12` tag waits for them. This breaks this stage's own rule ("no stage merges again without its live demo") for F4b and F5, by his choice.
+
 Why this stage exists:
 - 07c, 07d and 07e were merged on Nov 24 with their live demos still open (AGENTS.md status).
 - 07d's own task eval was 48.5 % of steps against a 90 % target.

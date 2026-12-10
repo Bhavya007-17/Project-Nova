@@ -23,6 +23,7 @@ Nova says when they're done. It started as Bhavya's personal project and is now 
 | 07c | control anything (scroll cascade, PDFs, click by name / number / grid, camera, screenshot) | built; still open: the live demo on his apps; F4 (fix track): a click climbs page map → Chrome's own controls → a loaded model (≤ 1.5 s in Chrome, ≤ 1.0 s elsewhere) → numbers, spoken numbers match digits, `nova latency` shows each rung |
 | 07d | guide + loop (click by meaning, "show me how" rings, do-it-for-me loop) | built: rows + click by meaning (part 1, #31); do-mode loop, guide rings, "just do it" / "let me do it" / "next" / "where?", "do that again", prefetch on "show me / click / where's" partials (part 2, #32). `nova eval --tasks` 48.5 % of steps (5 / 30 tasks, pick p95 888 ms), far under 90 % — the 4B model says done early and doesn't know Settings paths; intents 95.1 %. Still open: the live demo (loop step ≤ 2 s, click → ring ≤ 0.8 s), and recorded `tasks.yaml` rows (today hand-built) |
 | 07e | rewrite (selected text rewritten in place) | built: selected text rewritten in place (Tier 0 + Tier 1; read from Chrome's page, UIA, Ctrl+C last; odd lengths shown on a card first; "undo" puts his text back) and dictation's "make that more formal". `nova eval` 96.2 % (rewrite 12/12), false actions 9.0 % raw / 0.9 % past the gate; sessions 40/40; warm GPU rewrite 0.4–1.4 s for 21–89 words. Still open: the live demo (Notepad, Gmail, a web page, dictation); reload the Chrome extension for content script v3 |
+| F1–F5 | fix track (`docs/prompts/fix/`): make Nova work again after 07a–07e | F1 brain from Ollama's files on disk, no Ollama app (#36) · F1b loose ends: his settings in `settings.local.yaml`, warm while plugged in, the VRAM watch moves the model (#38) · F2 light ears: speech nobody addressed is barely decoded, the named mic stays pinned (#39) · F3 sessions everywhere: holds open sessions, chatter does nothing and asks nothing (#40) · F4 clicks that land: the click ladder, spoken numbers, other apps turned down while a session listens (#41). Each merged after its live demo. F4b one command: sessions off, the name or key gives one command, always-listening on in his settings, nothing turned down (#42). F5 live gate: budgets in `config/latency_budgets.yaml` + `nova latency --since --check` built, docs made true; the 57-min podcast run held up (hook 0 late, RSS flat, 2.2 decode-s/min) but carried no commands. F4b and F5 merged without live runs, his call: the 30-min soak, the live script and F4b's demo run in F7, then the `stable-2026-12` tag |
 | 08 | teach + learn ("Show me?", learned skills ⚡) | not started — island UI states exist |
 | 09 | handoff to Claude / ChatGPT + done notifications, auto-route, screen questions | not started — island chips exist; router has a stub |
 | 09a | talk back (spoken answers, off by default, stoppable) | not started |
@@ -55,7 +56,7 @@ Nova says when they're done. It started as Bhavya's personal project and is now 
 | `nova/chrome/` + `extension/` | MV3 extension + native-messaging bridge (page map, click, fill, Canvas) |
 | `nova/dictation/` | dictation session, rules, target, LLM cleanup, history |
 | `nova/governor.py` | GPU vs CPU model choice from free VRAM |
-| `config/` | `settings.yaml` (shipped defaults = `DEFAULT_YAML`), `settings.local.yaml` (his, git-ignored, seeded from it), `aliases.yaml` (short names → apps/sites), `vocab.yaml` (names to spell right) |
+| `config/` | `settings.yaml` (shipped defaults = `DEFAULT_YAML`), `settings.local.yaml` (his, git-ignored, seeded from it), `aliases.yaml` (short names → apps/sites), `latency_budgets.yaml` (SPEC §16 p95 budgets for `nova latency --check`), `vocab.yaml` (names to spell right) |
 | `nova/clauses.py` | talk sessions: one final → ordered clauses, discourse and polite frames stripped, small talk marked (pure; runs in the state machine) |
 | `docs/eval/intents.yaml`, `sessions.yaml` | intent eval (`nova eval`) and scripted talk sessions (`nova eval --sessions`; `nova/session_eval.py`, `nova/tts.py` = SAPI voice into a WAV for the replay) |
 | `scripts/` | `setup.ps1`, `get_models.py`, `island_screenshots.py` |
@@ -88,7 +89,7 @@ Nova says when they're done. It started as Bhavya's personal project and is now 
 ## Commands
 `uv run nova` (tray app) · `nova doctor` · `nova listen [--wav f]` · `nova keys --probe` · `nova island --demo [scene]` ·
 `nova say "<text>" [--dry]` · `nova eval [--sessions [--replay N]]` · `nova bench-stt [--set dir --backend both]` · `nova record-set` ·
-`nova bench-llm [--runtime ollama,llama-server]` · `nova latency` ·
+`nova bench-llm [--runtime ollama,llama-server]` · `nova latency [--since T] [--check]` ·
 `nova chrome --install | --status` · `uv run pytest`
 Chrome self-test (Chrome for Testing, throwaway profile): `uv run python extension/test/selftest.py [--llm]`
 Setup on a fresh clone: `powershell -ExecutionPolicy Bypass -File scripts\setup.ps1`
