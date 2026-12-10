@@ -148,6 +148,11 @@ class FocusReader:
         """UIA SetFocus on what's under (x, y): keys go there next, nothing gets clicked."""
         return self._ask(lambda automation: uitree.focus_at(automation, x, y), timeout) is True
 
+    def element_at(self, x: int, y: int, timeout: float = 0.4) -> uitree.Element | None:
+        """What a click at (x, y) would land on (``uitree.element_at``): its box, name, role, password or not."""
+        value = self._ask(lambda automation: uitree.element_at(automation, x, y), timeout)
+        return value if isinstance(value, uitree.Element) else None
+
     def close(self) -> None:
         if self._thread is not None:
             self._requests.put(None)

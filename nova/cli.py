@@ -41,6 +41,9 @@ def _parser() -> argparse.ArgumentParser:
     record_set.add_argument("--list", action="store_true", help="only print the lines; record nothing")
     record_set.add_argument("--seconds", type=float, default=4.0, metavar="S", help="length of each take (default 4)")
     record_set.add_argument("--device", help="mic to use (part of its name); default: audio.device in settings.local.yaml")
+    record_screens = sub.add_parser("record-screens", help="click ~40 things in your apps once (~5 min) for bench-vision")
+    record_screens.add_argument("--list", action="store_true", help="only print the targets; record nothing")
+    record_screens.add_argument("--start", type=int, default=1, metavar="N", help="begin at target N (default 1)")
     say = sub.add_parser("say", help="run a command from text, no mic (the whole brain + real actions)")
     say.add_argument("text")
     say.add_argument("--dry", action="store_true", help="only show the plan; do nothing")
@@ -147,6 +150,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         from . import recordset
 
         return recordset.main(list_only=args.list, seconds=args.seconds, device=args.device)
+    if command == "record-screens":
+        from . import record_screens
+
+        return record_screens.main(start=args.start, list_only=args.list)
     if command == "say":
         from . import say
 
