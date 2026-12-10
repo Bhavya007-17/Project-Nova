@@ -2,7 +2,7 @@
 
 Nova got slow and stopped hearing him after 07a–07e. `DIAGNOSIS.md` (next to this file) has the measured causes from his laptop's logs, Nov 2–28. These stages fix them before any new feature. Each one fits in one Claude Code session.
 
-**Status (2026-12-10):** F1 (PR #36), F1b (#38), F2 (#39), F3 (#40) and F4 (#41) are merged, each after its live demo; #37 put talk sessions back on the usual island faces. F5 is on `fix/f5-gate`: `config/latency_budgets.yaml` and `nova latency --since <time> --check` are built and green on the demo traces, and the docs are brought up to date. Still to do: the 30-min soak with a few commands (a 57-min podcast run held up but had no commands in it), the live script, the PR, then the `stable-2026-12` tag. Open from F4: a one-word clause once made the model press `media:play`.
+**Status (2026-12-10):** F1 (PR #36), F1b (#38), F2 (#39), F3 (#40) and F4 (#41) are merged, each after its live demo; #37 put talk sessions back on the usual island faces. F4b (#42) turned talk sessions off: one command per name or key. F5 is closed without its live runs, his call: `config/latency_budgets.yaml` and `nova latency --since <time> --check` are built and green on the demo traces, and the docs are true. The 30-min soak with commands, the live script and F4b's demo run together in F7; the `stable-2026-12` tag waits for them. Open from F4: a one-word clause once made the model press `media:play`.
 
 ## Bhavya's decisions: settled
 - **Base:** `main` @ `5862457` (F1 + #37). `stage-01a-eval-layout`, `mac_shaashwat_test` and `docs/next-stage-prompts` are parked. Don't merge, cherry-pick or follow them in this track.
@@ -30,10 +30,10 @@ His choices above are in his own settings file, not in git:
 | `F3-sessions.md` | **Done** (PR #40): holds open sessions too; chatter does nothing and asks nothing; dictation inside a session; the 07b context mix | A 2-minute session with chatter in the middle |
 | `F4-clicks.md` | **Done** (PR #41): "forty hours" vs "40 hours"; the slow UI Automation detour in Chrome | Clicks in Chrome land in ≤ 1.5 s |
 | `F4b-one-command.md` | **Built** (PR #42; its demo runs in F7): sessions off, his call after F4: the island stayed up and showed everything said in the room | 5 min of music and talk with no words on the island; "Nova, open Notepad and type hi" is one command; a run of commands needs the name once |
-| `F5-gate.md` | Stages merged without their live demo | 30-min soak + live script + docs + a stable tag |
+| `F5-gate.md` | **Closed** (live runs moved to F7, his call): stages merged without their live demo | 30-min soak + live script + docs + a stable tag |
 | `F6-eyes.md` | Things on screen with no name to click | "click the shuffle button", "where's the settings gear?" |
 
-F1b → F5 in order. F4 needs only F1b, so it can move up if clicks bother him most. F6 only after F5 is merged and tagged.
+F1b → F5 in order. F4 needs only F1b, so it can move up if clicks bother him most. F6 only after F5 is merged (the tag waits for F7's live runs).
 
 **After the track:** the main track resumes (`docs/prompts/README.md`). 07f (dictation context) and 09b (integrations) were added on 2026-12-02. Both wait for F5's tag.
 

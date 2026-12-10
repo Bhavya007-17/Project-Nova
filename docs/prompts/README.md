@@ -1,7 +1,7 @@
 # Building Nova with Claude Code
 
 ## Fix track first (December 2026)
-Nova got slow and stopped hearing after 07a–07e. `docs/prompts/fix/` fixes it before any new stage: F1–F4 are done (PRs #36–#41), F5 (the live gate) is under way, then F6 (local vision). Start at `docs/prompts/fix/README.md`; it has its own paste-in. The stages below resume after F5's `stable-2026-12` tag. The 2026-11-27 replan (branch `docs/next-stage-prompts`) is parked.
+Nova got slow and stopped hearing after 07a–07e. `docs/prompts/fix/` fixes it before any new stage: F1–F4b are done (PRs #36–#42), F5 is closed with its live runs moved to F7, then F6 (local vision). Start at `docs/prompts/fix/README.md`; it has its own paste-in. The stages below resume after F5's `stable-2026-12` tag. The 2026-11-27 replan (branch `docs/next-stage-prompts`) is parked.
 
 ## Each stage
 1. Open PowerShell in `C:\dev\nova` and run `claude`.
