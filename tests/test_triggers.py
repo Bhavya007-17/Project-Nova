@@ -105,7 +105,8 @@ RESOLVER = Tier0Resolver(CATALOG)
 
 
 class Rig:
-    def __init__(self, settings=None, detector=None, resolver=RESOLVER, clock=time.perf_counter, running=None):
+    def __init__(self, settings=None, detector=None, resolver=RESOLVER, clock=time.perf_counter, running=None,
+                 talks=True):
         self.bus = Bus()
         self.events = queue.Queue()
         self.bus.subscribe(object, self.events.put)
@@ -114,8 +115,9 @@ class Rig:
         self.detector = detector or FakeDetector()
         # Written when always-listening shipped on (fix F2 turned the default off): plain commands still pass here.
         settings = settings or Settings(triggers=TriggerSettings(always_listening=True))
+        # Written while every trigger opened a talk (fix F3); the app has talks off since fix F4b (talks=False).
         self.triggers = Triggers(self.bus, self.speech, settings, keys=self.keys,
-                                 detector=lambda: self.detector, clock=clock, running=running)
+                                 detector=lambda: self.detector, clock=clock, running=running, talks=talks)
         if resolver is not None:
             self.triggers.set_resolver(resolver)  # queued: handled before anything said
         self.triggers.start()
@@ -703,3 +705,20 @@ def test_a_failed_turn_down_still_opens_and_closes_the_session(rig):
     r.triggers.key_event(TriggerEvent("esc", True, time.perf_counter()))
     assert r.next(TalkChanged, where=lambda e: e.what == "closed").why == "Esc"
 
+
+
+def test_the_app_opens_no_talk_and_turns_nothing_down(rig):
+    """Fix F4b: the app runs with talks off. The name and a tap give one command; no session, no turn-down."""
+    r = rig(talks=False)
+    assert eventually(lambda: r.detector.turned == [("back",)])  # back: a crash's leftovers, at start
+    gated = r.say("Nova, open Chrome")
+    assert gated.accepted and gated.via == "wake" and not gated.talk
+    r.key(True)
+    r.key(False)  # a tap: listens for one command
+    r.next(StateChanged, where=lambda e: e.new == "listening" and e.trigger == "copilot")
+    time.sleep(0.2)
+    seen = []
+    while not r.events.empty():
+        seen.append(r.events.get_nowait())
+    assert not [e for e in seen if isinstance(e, TalkChanged)]
+    assert r.detector.turned == [("back",)]

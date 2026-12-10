@@ -8,9 +8,9 @@ Nova got slow and stopped hearing him after 07a–07e. `DIAGNOSIS.md` (next to t
 - **Base:** `main` @ `5862457` (F1 + #37). `stage-01a-eval-layout`, `mac_shaashwat_test` and `docs/next-stage-prompts` are parked. Don't merge, cherry-pick or follow them in this track.
 - **Copilot key = his "e" key.** His E key is broken, and `Documents\AutoHotkey\copilot-to-e.ahk` (in Startup) types "e" from the Copilot key. Nova never uses or swallows it (`triggers.copilot_key: false`). Nova's key is the chord (`ctrl+alt+n`; he can change it in settings).
 - **Laptop mic only** (`audio.device: Microphone Array`).
-- **Always-listening off.** Nova acts on "Nova …" or the key.
-- **Every trigger opens a talk session:** "Nova", "Nova, <command>", a key tap or a key hold. There is no one-command mode.
-- **A talk shows the usual island faces** (2026-12-02, PR #37): listening between clauses, then each clause's thinking → step → result. No session pill, no stop button.
+- **Always-listening on** (F4b, 2026-12-10; was off): with no name only safe Tier 0 commands run, and the island shows nothing until one is accepted.
+- **One command per trigger, no talk sessions** (F4b, 2026-12-10; F3 had every trigger open one): "Nova, <command>", "Nova" then a command, a key tap or a key hold each give one command, and the island closes 1.5 s after it. The 8 s follow-up window carries a run of commands. The talk code is dormant until a cleanup stage removes it.
+- **Other apps keep their volume** (F4b): the laptop's own speakers don't drown him; F4's turn-down ran only for talks.
 - **The model stays loaded while the laptop is plugged in** (`llm.keep_alive: plugged`, F1). It steps aside when the GPU fills up. On battery it unloads after 10 min.
 - **All of 07c, 07d and 07e stays on.**
 - **Vision is in (F6):** local only. The approach and model are picked by measuring on his own screens.
@@ -29,6 +29,7 @@ His choices above are in his own settings file, not in git:
 | `F2-ears.md` | Background audio decoded nonstop, prefetch on chatter, the hook dropped under load, mic surprises | A podcast plays for 10 min, then "Nova, …" works the first time; the Copilot key still types "e" |
 | `F3-sessions.md` | Holds open sessions too; chatter does nothing and asks nothing; dictation inside a session; the 07b context mix | A 2-minute session with chatter in the middle |
 | `F4-clicks.md` | "forty hours" vs "40 hours"; the slow UI Automation detour in Chrome | Clicks in Chrome land in ≤ 1.5 s |
+| `F4b-one-command.md` | Sessions off, his call after F4: the island stayed up and showed everything said in the room | 5 min of music and talk with no words on the island; "Nova, open Notepad and type hi" is one command; a run of commands needs the name once |
 | `F5-gate.md` | Stages merged without their live demo | 30-min soak + live script + docs + a stable tag |
 | `F6-eyes.md` | Things on screen with no name to click | "click the shuffle button", "where's the settings gear?" |
 

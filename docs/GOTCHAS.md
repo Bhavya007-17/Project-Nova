@@ -104,6 +104,12 @@ memories aren't shared, this file is.
   thread). An offscreen `QQuickView` does run Animators: test the end value, not the middle.
 
 ## Talk sessions (07b)
+- **Talks are off since fix F4b (his call, 2026-12-10).** Between commands a session's island showed a live
+  transcript of everything in the room, music included. `Machine.talks` is False in the app: the name, a hold and a
+  tap give one command, a finished command opens the 8 s follow-up window, and the F4 turn-down never runs (only a
+  talk opening called it). The talk code below is dormant: `tests/test_state.py`, the trigger rig and the session
+  eval build their machine with `talks=True`; `tests/test_one_command.py` covers the app's behaviour. Don't fix a
+  talk bug without asking whether talks are coming back; a cleanup stage is meant to remove them.
 - **`TalkChanged(paused)` goes out before the clause's `Gated`** (the clock pauses, then the state moves, then the
   brain gets the clause). Anything that keys off `Gated` sees a paused clock already.
 - **Tier 0 heard "great" as the verb "write"**: "Great great. Okay." became "Type 'great. Okay'?" until

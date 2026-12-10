@@ -348,7 +348,7 @@ def run_session(session: Session, runner: HandleRunner, catalog: Catalog, *, wak
     """One session through the machine, line by line, on a made-up clock. Commands run one after the other as
     the machine hands them out (each waits for the one before it, as on the brain thread)."""
     env = Env(wake, False, resolver or NoResolver())
-    machine = Machine()
+    machine = Machine(talks=True)  # the session eval scores talks, off in the app since fix F4b
     now = 0.0
     screen = session.screen
     pending: list[StateCommand] = []

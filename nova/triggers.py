@@ -153,9 +153,11 @@ class Triggers:
         trace: TraceLog | None = None,
         clock: Callable[[], float] = time.perf_counter,
         running: Callable[[], Iterable[str]] | None = None,
+        talks: bool = False,
     ) -> None:
         """``running``: the apps running now (a ~1 ms snapshot), taken here for each final and handed to the
-        resolver, so the gate stays pure."""
+        resolver, so the gate stays pure. ``talks``: the name and the key open talk sessions (off since fix F4b;
+        on only for the talk tests)."""
         self._bus = bus
         self._speech = speech
         self._keys = keys
@@ -165,7 +167,7 @@ class Triggers:
         self._trace = trace
         self._clock = clock
         self._queue: queue.SimpleQueue[object] = queue.SimpleQueue()
-        self._machine = Machine()
+        self._machine = Machine(talks=talks)
         self._gestures = Gestures()
         self._resolver: Resolver = NoResolver()  # until the app catalog is read
         self._running = running

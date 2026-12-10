@@ -9,7 +9,7 @@ A voice layer for Bhavya's Windows laptop. He holds the Copilot key (or says "No
 
 A black Dynamic-Island pill at the top of the screen shows live words, what Nova is doing, and the result. Simple things run locally at hand-speed. Big jobs go to the Claude or ChatGPT desktop apps, and Nova notifies him when they finish.
 
-The target is a laptop he can run without touching the keyboard or mouse. He opens a talk session once and speaks the way he would to a person — "can you open Notepad for me… and once you're there start a new note… great, okay, now pull up Chrome and google Norbert Wiener… take a picture of me… that's all" — and each thing happens while he keeps talking. Anything he can see he can scroll, click or press.
+The target is a laptop he can run without touching the keyboard or mouse. Nova waits in the background with nothing on screen; the island shows only the command it is doing, then goes (fix F4b, §5). He speaks the way he would to a person — "can you open Notepad for me… and once you're there start a new note… great, okay, now pull up Chrome and google Norbert Wiener… take a picture of me… that's all" — and each thing happens while he keeps talking. Anything he can see he can scroll, click or press.
 
 Design source: Atticus (github.com/SaarthurR/atticus-mac, MIT) — instant no-AI commands, shortcuts learned after one success that replay with no AI, hold-to-talk, cleaned dictation, background jobs with a done notice, confirm-before-risky. Nova replaces Atticus's cloud brain with a small local one and adds a wake word, always-listening, teach mode, a Chrome extension and handoff to the desktop apps.
 
@@ -69,8 +69,8 @@ The LLM runs outside the process: Ollama as its own service (already installed),
 
 ## 5. Triggers, listening modes, states
 All triggers but always-listening are on by default; each can be toggled in settings. Always-listening ships off (fix F2): it makes every utterance in the room worth decoding.
-1. **Copilot key** (Windows sends LWin+LShift+F23). A low-level hook swallows it so Copilot doesn't open, and masks LWin so Start doesn't open. Hold > 250 ms = push-to-talk: the held speech is the first command of a talk session that stays open after the release (inside an open session a hold is push-to-talk for one clause, queued in order). Tap = open a talk session; tap again = close it. Double-tap = locked dictation. Esc = cancel. Verify on this laptop whether a real key-up arrives on release; if not, tap behaviour only, and say so.
-2. **Wake name** "Nova" (configurable, with fuzzy spellings), anywhere in the first three words, fillers before it ignored ("um, Nova, …"). "Nova, open Chrome" acts and opens a talk session; "Nova" alone opens one.
+1. **Copilot key** (Windows sends LWin+LShift+F23). A low-level hook swallows it so Copilot doesn't open, and masks LWin so Start doesn't open. Hold > 250 ms = push-to-talk: the held speech is one command. Tap = listen for one command (6 s to start). (Talks are off since fix F4b; with them on, a hold's command and a tap opened one.) Double-tap = locked dictation. Esc = cancel. Verify on this laptop whether a real key-up arrives on release; if not, tap behaviour only, and say so.
+2. **Wake name** "Nova" (configurable, with fuzzy spellings), anywhere in the first three words, fillers before it ignored ("um, Nova, …"). "Nova, open Chrome" acts; "Nova" alone listens for one command (8 s to start). The island comes up when the name is heard and closes 1.5 s after the command is done.
 3. **Always-listening commands** — acts only on command words (gate below).
 4. **Fallback chord** (default Ctrl+Alt+N; doctor checks it's free), same hold/tap semantics.
 
@@ -81,7 +81,9 @@ All triggers but always-listening are on by default; each can be toggled in sett
 - Name or key is required while another app is using the mic (call/meeting — an active WASAPI capture session from another process), while the speakers are playing audio (render-endpoint peak meter above threshold), or in Passthrough. Two exceptions while the speakers play, because a video must not be able to type or click but "pause" has to work: media and volume commands always pass; and inside the follow-up window or a talk session the safe actions above pass, while typing, clicks, closing and handoff need the name or key.
 - **Follow-up window:** for 8 s after any command that ran outside a session, commands don't need the name. Judged by when he started speaking.
 
-**Talk sessions** (the main way to use Nova hands-free)
+**Talk sessions are off (fix F4b, his call, 2026-12-10).** Between commands a session's island showed a live transcript of everything said in the room, music included, and he didn't want to see it. Nothing opens a talk now: the name and the key give one command each, the follow-up window carries a run of commands, and always-listening (on in his settings) takes safe commands with no name, shown only once the gate accepts one. Other apps keep their volume (the laptop's own speakers don't drown him). The talk rules below describe dormant code (`Machine(talks=True)`), kept until a cleanup stage removes it.
+
+**Talk sessions** (dormant since fix F4b)
 - **Open:** Copilot tap or hold (the chord too), "Nova" alone, or any "Nova, <command>". **Close:** a closing phrase ("that's all", "thanks, that's all", "stop listening"; only Tier 0's closing phrases, never the model's guess), a Copilot tap, Esc, or 30 s with no accepted command (`session.idle_s`). A clause that turns out to be no command gives the clock back the seconds it had: it doesn't extend the session.
 - **A new session starts clean.** Opening one drops, without a word, what a tap-closed session left behind: its waiting clauses and the finals of what was begun in it, with their context.
 - Inside a session nothing needs the name, and every action class is allowed as if keyed — except while the speakers play or another app holds the mic (rule above). Risky actions still confirm (§14).
@@ -108,7 +110,7 @@ All triggers but always-listening are on by default; each can be toggled in sett
 - **Pinned:** Ctrl + Copilot keeps the island on screen between commands as a small status pill (dot: blue = always-listening on, grey = off); Ctrl + Copilot again unpins. Drag the pill to move the island — later drops appear there too; double-click = back to top-center. Neither the pin nor the spot survives a restart. Off hides it.
 - **Per state:**
   - Listening: waveform from mic level + live words (partials fade, finals settle).
-  - Session: no face of its own. Between clauses it shows Listening (the mic is open); each clause shows Thinking → Acting → Done / Error, then Listening again. A Copilot tap, Esc or "that's all" closes it.
+  - Session (dormant since fix F4b, §5): no face of its own. Between clauses it shows Listening (the mic is open); each clause shows Thinking → Acting → Done / Error, then Listening again. A Copilot tap, Esc or "that's all" closes it.
   - Numbers / grid (§8.1): small numbered tags or a 3 × 3 grid drawn over the screen in a separate click-through window, also excluded from capture.
   - Thinking: small animated orb (cheap shader or gradient).
   - Acting: step line, e.g. "Chrome → Canvas → Today".
