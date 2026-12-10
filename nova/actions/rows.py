@@ -15,6 +15,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from .. import spoken
 from . import marks
 from .marks import Box, Target
 from .uitree import Element
@@ -170,7 +171,7 @@ def _stem(word: str) -> str:
 def words(text: str) -> frozenset[str]:
     """The words in ``text`` that name something, lower case, a plural ``s`` dropped."""
     plain = text.casefold().replace("'", "").replace("’", "")
-    return frozenset(s for w in _WORD.findall(plain) if w not in _FILLER and (s := _stem(w)) not in _FILLER)
+    return frozenset(s for w in spoken.digits(_WORD.findall(plain)) if w not in _FILLER and (s := _stem(w)) not in _FILLER)
 
 
 def shares_word(a: str, b: str) -> bool:

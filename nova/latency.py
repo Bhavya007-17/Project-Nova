@@ -26,6 +26,8 @@ TASK_PICK = "task pick (by meaning)"  # rows → the model's next step (SPEC §1
 TASK_STEP = "task step → next pick"  # acted (or his click seen) → settled → next pick answered (<= 2 s GPU)
 GUIDE_RING = "guide click → next ring"  # his click seen → the next ring up (<= 0.8 s)
 _HOPS = {"pick_ms": TASK_PICK, "step_ms": TASK_STEP, "ring_ms": GUIDE_RING}
+RUNG = "click rung "  # + a rung of a click's ladder (fix F4): what that rung cost each time it ran
+CLICK_BY = "click by "  # + the rung that answered ("nothing": the click failed): the whole ladder's ms
 
 
 @dataclass(frozen=True)
@@ -74,6 +76,7 @@ def summarize(records: Iterable[dict]) -> list[Row]:
     finals: list[float] = []
     dictated: dict[str, tuple[list[float], list[float], list[int]]] = {}
     hops: dict[str, list[float]] = {}
+    clicks: dict[str, tuple[list[float], list[int]]] = {}
     for record in records:
         steps = record.get("steps") if record.get("kind") == "command" else None
         for step in steps if isinstance(steps, list) else ():
@@ -82,6 +85,8 @@ def summarize(records: Iterable[dict]) -> list[Row]:
                 if isinstance(values, list):
                     hops.setdefault(name, []).extend(
                         float(v) for v in values if isinstance(v, (int, float)) and not isinstance(v, bool))
+            _ladder(step.get("click_rung") if isinstance(step, dict) else None, bool(step.get("ok")) if
+                    isinstance(step, dict) else False, hops, clicks)
         if record.get("kind") == "utterance" and isinstance(record.get("final_ms"), (int, float)):
             finals.append(float(record["final_ms"]))
         kind = record.get("kind")
@@ -132,7 +137,28 @@ def summarize(records: Iterable[dict]) -> list[Row]:
                         percentile(total, 50) if total else None, oks.get(name, 0)))
     rows.extend(Row(name, len(hops[name]), percentile(hops[name], 50), percentile(hops[name], 95))
                 for name in _HOPS.values() if hops.get(name))
+    rows.extend(Row(name, len(hops[name]), percentile(hops[name], 50), percentile(hops[name], 95))
+                for name in sorted(hops) if name.startswith(RUNG))
+    rows.extend(Row(name, len(ms), percentile(ms, 50), percentile(ms, 95), None, sum(ok))
+                for name, (ms, ok) in sorted(clicks.items()))
     return rows
+
+
+def _ladder(rung: object, ok: bool, hops: dict[str, list[float]], clicks: dict[str, tuple[list[float], list[int]]]) \
+        -> None:
+    """One click's ladder (``{"answered": "page", "page": 41.3, ...}``): each rung's ms, and the whole ladder under the
+    rung that answered."""
+    if not isinstance(rung, dict):
+        return
+    times = {k: v for k, v in rung.items() if k != "answered"}
+    sound = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in times.values())
+    for name, ms in times.items():
+        if isinstance(ms, (int, float)) and not isinstance(ms, bool):
+            hops.setdefault(RUNG + name, []).append(float(ms))
+    if sound and times:
+        ms, oks = clicks.setdefault(CLICK_BY + (str(rung.get("answered") or "") or "nothing"), ([], []))
+        ms.append(float(sum(times.values())))
+        oks.append(1 if ok else 0)
 
 
 def render(rows: Sequence[Row]) -> str:
@@ -141,11 +167,14 @@ def render(rows: Sequence[Row]) -> str:
     lines = [f"{'path':<26} {'n':>4} {'start p50':>10} {'start p95':>10} {'done p50':>9} {'ok':>5}"]
     for row in rows:
         done = f"{row.total_p50:.0f}" if row.total_p50 is not None else ""
-        ok = f"{row.ok}/{row.count}" if row.name != "speech → text" and row.name not in _HOPS.values() else ""
+        ok = f"{row.ok}/{row.count}" if row.name != "speech → text" and row.name not in _HOPS.values() \
+            and not row.name.startswith(RUNG) else ""
         lines.append(f"{row.name:<26} {row.count:>4} {row.p50:>10.0f} {row.p95:>10.0f} {done:>9} {ok:>5}")
     lines.append("ms from the end of speech (key release counts): start = first action began, done = finished.")
     if any(row.name in _HOPS.values() for row in rows):
         lines.append("task / guide rows: ms per step, not from speech — p50 / p95 in the start columns.")
+    if any(row.name.startswith((RUNG, CLICK_BY)) for row in rows):
+        lines.append("click rows: ms finding what to click (fix F4), not from speech — 'by' = the rung that answered.")
     return "\n".join(lines)
 
 

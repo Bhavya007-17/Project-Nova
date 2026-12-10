@@ -21,6 +21,7 @@ from ..events import MarksHidden, MarksShown
 from . import marks, native, screen, uitree
 from . import rows as rows_
 from .apps import Outcome
+from .ladder import APP_S, Ladder
 from .marks import Box, Mark, Target
 from .native import ActionError, Win
 
@@ -37,8 +38,9 @@ SURE = 0.7  # the model's confidence in one row before Nova clicks it without as
 MEANING_ASK = 3  # unsure: numbers on at most this many rows
 EARLY_KEEP_S = 3.0  # a prefetched snapshot serves the command's first look this long (partial -> routed command)
 
-# (what he called it, the rows one per line) -> (row number, confidence), or None: no idea / no model
-Meaning = Callable[[str, Sequence[str]], "tuple[int, float] | None"]
+CHROME_UI_LEAST = 2  # Chrome's own controls (fix F4): a whole word of the name at least, never a few letters inside one
+# (what he called it, the rows one per line, seconds left) -> (row number, confidence), or None: no idea / no model
+Meaning = Callable[[str, Sequence[str], float], "tuple[int, float] | None"]
 
 
 @dataclass(frozen=True)
@@ -334,32 +336,64 @@ class Pointer:
 
     # --- click by name ---------------------------------------------------------------------------------------
 
-    def locate(self, win: Win, name: str, role: str = "", near: str = "") -> Found | Outcome:
+    def locate(self, win: Win, name: str, role: str = "", near: str = "", *, ladder: Ladder | None = None,
+               budget_s: float = APP_S) -> Found | Outcome:
         """One match → Found. Several, or none: the model reads the window's rows (``meaning``, Stage 07d) — one row
         it is sure of → Found; unsure → numbers on its row and the tied ones. Without an answer: several → numbers on
-        those ("Which one?"); none → numbers on everything, or the grid when there is nothing at all."""
-        uia, self._texts, elements = self._snapshot(win)
-        hits = marks.rank(name, uia, role=role, near=near)
+        those ("Which one?"); none → numbers on everything, or the grid when there is nothing at all. Each rung is
+        timed on ``ladder`` (fix F4); the model gets what is left of ``budget_s``."""
+        ladder = ladder or Ladder(self._clock)
+        with ladder.rung("uia"):
+            uia, self._texts, elements = self._snapshot(win)
+            hits = marks.rank(name, uia, role=role, near=near)
         if len(hits) == 1:
-            return Found(hits[0], win.hwnd, self.dialog_text())
+            return ladder.answer("uia", Found(hits[0], win.hwnd, self.dialog_text()))
         everything: list[Target] = []
         if not hits:
-            everything = self.gather(win, uia=uia)
-            hits = marks.rank(name, everything, role=role, near=near)
+            with ladder.rung("ocr"):
+                everything = self.gather(win, uia=uia)
+                hits = marks.rank(name, everything, role=role, near=near)
             if len(hits) == 1:
-                return Found(hits[0], win.hwnd, self.dialog_text())
-        ocr = [t for t in everything if t.source == "ocr"]
-        by_meaning = self._by_meaning(win, name, elements, ocr, hits)
-        if by_meaning is not None:
-            return by_meaning
-        if hits:
-            return self.show(win, targets=hits, note="Which one? Say its number")
+                return ladder.answer("ocr", Found(hits[0], win.hwnd, self.dialog_text()))
+        if self.meaning is not None:
+            ocr = [t for t in everything if t.source == "ocr"]
+            with ladder.rung("meaning"):
+                by_meaning = self._by_meaning(win, name, elements, ocr, hits, ladder.left(budget_s))
+            if by_meaning is not None:
+                return ladder.answer("meaning" if isinstance(by_meaning, Found) else "numbers", by_meaning)
+        with ladder.rung("numbers"):
+            if hits:
+                shown = self.show(win, targets=hits, note="Which one? Say its number")
+            elif everything:
+                shown = self.show(win, targets=everything, note=f"I don't see “{_cut(name)}” — say a number")
+            else:
+                shown = self.grid(win, "here", note=f"I don't see “{_cut(name)}” — say a square")
+        return ladder.answer(shown.method, shown)
+
+    def chrome_ui(self, win: Win, name: str, role: str = "") -> Found | None:
+        """Chrome's own controls (fix F4 rung 2: tabs, toolbar, address bar, bookmarks): one UIA read — the one taken
+        while he talked when it is still current — without anything inside the page (a ``document`` element). One
+        match by a whole word or better → Found; else None (the page's own rungs go on)."""
+        if self._focus is None:
+            return None
+        elements = self._look(win)
+        pages = [e.rect for e in elements if e.role == "document"]
+        generation = getattr(self._focus, "generation", 0)
+        said = marks.split_role(name)[0]
+        own = [Target(Box(*e.rect), e.name, e.role, "uia", (generation, e.index, e.patterns))
+               for e in elements if e.clickable and not _inside(e.rect, pages)]
+        hits = marks.rank(name, [t for t in own if marks.name_score(said, t.name) >= CHROME_UI_LEAST], role=role)
+        return Found(hits[0], win.hwnd, "") if len(hits) == 1 else None
+
+    def miss(self, win: Win, name: str) -> Outcome:
+        """Nothing named ``name``: numbers on everything in the window, or the grid when nothing shows at all."""
+        everything = self.gather(win)
         if everything:
             return self.show(win, targets=everything, note=f"I don't see “{_cut(name)}” — say a number")
         return self.grid(win, "here", note=f"I don't see “{_cut(name)}” — say a square")
 
     def _by_meaning(self, win: Win, name: str, elements: Sequence[uitree.Element], ocr: Sequence[Target],
-                    hits: Sequence[Target]) -> Found | Outcome | None:
+                    hits: Sequence[Target], budget_s: float) -> Found | Outcome | None:
         """Ask the model which row ``name`` means. None: no model, no rows, no usable answer (the old way runs)."""
         meaning = self.meaning
         if meaning is None:
@@ -369,7 +403,7 @@ class Pointer:
         if not found:
             return None
         try:
-            answer = meaning(name, rows_.lines(found))
+            answer = meaning(name, rows_.lines(found), budget_s)
         except Exception:  # noqa: BLE001 - a model failure is never worse than click-by-name without it
             _log.warning("click by meaning failed", exc_info=True)
             return None
@@ -460,6 +494,11 @@ def _said(target: Target, number: int | None) -> str:
     if target.name:
         return f"“{_cut(target.name)}”"
     return f"number {number}" if number is not None else "it"
+
+
+def _inside(rect: native.Rect, areas: Sequence[native.Rect]) -> bool:
+    x, y = (rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2
+    return any(a[0] <= x < a[2] and a[1] <= y < a[3] for a in areas)
 
 
 def _cut(text: str, limit: int = 28) -> str:

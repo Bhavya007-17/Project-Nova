@@ -93,6 +93,7 @@ All triggers but always-listening are on by default; each can be toggled in sett
 - **Order.** Clauses queue and run in order; one that builds on the last waits for it to verify. A step that fails or is declined stops the queue and says where. "stop" / "cancel" / "wait" clear the queue and abort the running action.
 - **Dictation inside a session.** "type this…", "type" alone, "start typing" or "dictation mode" switches to Dictating and pauses the session's idle clock; dictation ends the usual way (§11) and the session resumes with a fresh 30 s.
 - **Limit:** a session hears the whole room and whatever the speakers play. The explicit open, the short idle close, the visible pill, the safe-only rule while audio plays and confirm-before-risky are the protection.
+- **Other apps go down while a session listens (fix F4, his choice after a video drowned "stop the video").** When a session opens, every app playing on the default output, except Nova and an app also recording (a call), goes to `audio.duck_to` of its volume (0.2; 1 = off). When it closes they come back, except one he moved meanwhile. What went down is kept in `data/ducked.json` until it is back, so the next start puts right what a crash or a killed Nova left down. Turned down, a video still counts as playing (the speaker threshold scales by the same share), so the safe-only rule holds.
 
 **Never drop him.** Speech that passes the gate while Nova is busy is queued, not discarded. The key or the name still interrupts: it cancels what is running, as before. An answer to a Confirm or Clarify counts only from an utterance that began after the question appeared and lasted ≥ 400 ms (speech-to-text invents "yeah" on tiny clips).
 
@@ -192,6 +193,7 @@ Embedding similarity between the utterance and each skill's trigger examples (sm
 ### 8.1 Finding things on screen
 He can't point, so Nova has to find the thing. In order, stopping at the first that gives exactly one answer:
 1. **By name.** "click Save", "open the downloads button": the page map in Chrome, the UIA tree elsewhere. Rank exact > starts-with > whole word > contains (+ `near <label>`). One non-risky match → act. Several → number just those. The risk check runs on the resolved label; a plain "OK" is risky when the dialog's own text is.
+   - **In Chrome (fix F4)** a click climbs, stopping at the first answer: the page map → Chrome's own controls (UIA, nothing inside the page) → the model picks a page row (only a model already loaded on the GPU, within the 1.5 s budget) → numbers. UIA reads the page itself only when the map is empty (PDF viewer, `chrome://` pages). Spoken numbers match written ones on both sides ("forty hours" ↔ "40 hours", "first" ↔ "1st"). Each click logs which rung answered and every rung's ms (`click_rung`).
 1b. **By meaning (Stage 07d).** Only when step 1 finds nothing or a tie.
    - **What the model sees:** the window as numbered rows (≤ 60 named, visible, enabled controls; OCR lines when UIA gives few), sent to the planner model with the user's words — the native twin of the page rows Tier 1 already reads.
    - **What it answers:** a row number, never a pixel.
@@ -280,7 +282,7 @@ Tags and grid live in their own click-through, capture-excluded window and disap
 | Tier 1 → action starts | ≤ 1.2 s on GPU (≤ 2.5 s CPU fallback) |
 | Session: end of clause → action starts (nothing queued ahead of it) | ≤ 0.8 s Tier 0 · ≤ 1.5 s Tier 1 |
 | Cold model: first loose request | waits for the load, never fails; island says "Warming up…" within 300 ms |
-| Page click incl. page map | ≤ 1.5 s |
+| Page click incl. page map (the whole Chrome ladder, fix F4) | ≤ 1.5 s |
 | Native click by name (UIA) | ≤ 1.0 s |
 | Number tags on screen after "show numbers" | ≤ 0.5 s from UIA / DOM; OCR tags may follow |
 | Dictation segment lands after a pause | ≤ 1.0 s |

@@ -60,6 +60,9 @@ class Audio:
     # utterances ran longer than 1.25 s, so finals are kept up to 2.5 s ("Nova, open Chrome" never waits on a partial).
     name_window_s: float = 1.25
     short_s: float = 2.5
+    # His choice after the fix F4 demo (a video drowned his "stop the video"): other apps at this share of their volume
+    # while a talk session listens; 1 = off.
+    duck_to: float = 0.2
 
 
 @dataclass(frozen=True)
@@ -135,6 +138,7 @@ audio:
   device: default
   name_window_s: 1.25      # speech nobody addressed: look for "Nova" this long into it...
   short_s: 2.5             # ...and decode it whole only if it is this short (or the name was there)
+  duck_to: 0.2             # while a talk session listens, other apps play at this share of their volume (1 = off)
 
 # Local LLM runtime. Must be on this laptop.
 ollama:
@@ -315,6 +319,8 @@ def _check(settings: Settings) -> None:
         raise ConfigError("audio.name_window_s must be between 0.4 and 5 seconds")
     if not 0 <= settings.audio.short_s <= 10:
         raise ConfigError("audio.short_s must be between 0 and 10 seconds")
+    if not 0 <= settings.audio.duck_to <= 1:
+        raise ConfigError("audio.duck_to must be between 0 and 1")
 
 
 _DURATION = re.compile(r"-1|0|(\d+h)?(\d+m)?(\d+s)?")

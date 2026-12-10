@@ -1,0 +1,28 @@
+# Spoken numbers, written as digits on both sides of every name match (fix F4: "forty hours" = "40 hours",
+# "episode three" = "Episode 3", "first place" = "1st place"). Read by nova/spoken.py (paths.NUMBERS).
+# Only real number words. Sound-alikes ("to", "too", "for", "ate", "won", "oh") count only as an answer to number
+# tags (nova/actions/marks.py parse_number), never inside a name: "back to top" is not "back 2 top".
+
+small: {zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+        eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18,
+        nineteen: 19}
+tens: {twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90}
+scales: {hundred: 100, thousand: 1000}
+
+small_ordinals: {first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9,
+                 tenth: 10, eleventh: 11, twelfth: 12, thirteenth: 13, fourteenth: 14, fifteenth: 15,
+                 sixteenth: 16, seventeenth: 17, eighteenth: 18, nineteenth: 19}
+tens_ordinals: {twentieth: 20, thirtieth: 30, fortieth: 40, fiftieth: 50, sixtieth: 60, seventieth: 70,
+                eightieth: 80, ninetieth: 90}
+scale_ordinals: {hundredth: 100, thousandth: 1000}
+
+# "one" on its own is a word after these ("the blue one", "this one", "the new one") and a number anywhere else
+# ("season one", "one hour").
+one_is_a_word_after: [the, a, an, this, that, these, those, which, each, every, any, another, other, no, next, last,
+                      same, only, right, left, top, bottom, middle, upper, lower, new, old, big, small, little, large,
+                      tiny, huge, latest, newest, oldest, biggest, smallest, blue, red, green, yellow, orange, purple,
+                      pink, black, white, gray, grey, bold, highlighted, shiny, first, second, third, favorite,
+                      favourite, main, good, bad, open, closed, empty, full, previous, current, active, selected]
+
+# Ordinals that are a unit right after a number: "thirty second timer" is 30 seconds, "one second" is 1 second.
+unit_after_a_number: [second]

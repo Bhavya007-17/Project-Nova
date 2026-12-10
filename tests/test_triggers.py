@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from nova.bus import Bus
-from nova.config import Settings, Triggers as TriggerSettings
+from nova.config import Audio, Settings, Triggers as TriggerSettings
 from nova.events import (
     AlwaysListeningChanged,
     AnswerHeard,
@@ -78,9 +78,18 @@ class FakeSpeech:
 class FakeDetector:
     def __init__(self, recording=(), peak=0.0):
         self.recording, self.peak = list(recording), peak
+        self.turned = []
 
     def recording_apps(self):
         return list(self.recording)
+
+    def turn_down(self, to):
+        self.turned.append(("down", to))
+        return 1
+
+    def turn_back(self):
+        self.turned.append(("back",))
+        return 1
 
     def refresh_speakers(self):
         pass
@@ -641,3 +650,56 @@ def test_numbers_on_screen_expect_speech(rig):
 def test_the_name_check_follows_the_wake_name_switch(rig):
     r = rig(settings=Settings(triggers=TriggerSettings(always_listening=False, wake_name=False)))
     assert not r.speech.named("Nova, open Chrome")
+
+
+# --- his choice after the F4 demo: other apps go down while a talk session listens -----------------------------------
+
+
+def test_a_talk_session_turns_other_apps_down_and_back(rig):
+    r = rig()
+    tap(r)
+    assert eventually(lambda: r.detector.turned == [("back",), ("down", 0.2)])  # back: a crash's leftovers
+    r.triggers.key_event(TriggerEvent("esc", True, time.perf_counter()))
+    r.next(TalkChanged, where=lambda e: e.what == "closed")
+    assert eventually(lambda: r.detector.turned == [("back",), ("down", 0.2), ("back",)])
+
+
+def test_nova_stopping_turns_other_apps_back(rig):
+    r = rig()
+    tap(r)
+    assert eventually(lambda: r.detector.turned == [("back",), ("down", 0.2)])  # back: a crash's leftovers
+    r.close()
+    assert r.detector.turned[-1] == ("back",)
+
+
+def test_speakers_turned_down_still_count_as_playing(rig):
+    r = rig(detector=FakeDetector(peak=0.005))  # a video at 0.025, turned down to a fifth: under the plain threshold
+    tap(r)
+    speak(r, 1, "open spotify", talk_s=0.35)
+    gated = r.next(Gated, where=lambda e: e.utterance == 1)
+    assert gated.safe_only and gated.why == "talk session: safe actions only"  # the speakers were heard playing
+
+
+def test_with_ducking_off_the_plain_threshold_holds(rig):
+    settings = Settings(triggers=TriggerSettings(always_listening=True), audio=Audio(duck_to=1.0))
+    r = rig(detector=FakeDetector(peak=0.005), settings=settings)
+    tap(r)
+    speak(r, 1, "open spotify", talk_s=0.35)
+    gated = r.next(Gated, where=lambda e: e.utterance == 1)
+    assert gated.accepted and not gated.safe_only and r.detector.turned == [("back",)]
+
+
+class BrokenDucker(FakeDetector):
+    def turn_down(self, to):
+        raise RuntimeError("boom")
+
+    def turn_back(self):
+        raise RuntimeError("boom")
+
+
+def test_a_failed_turn_down_still_opens_and_closes_the_session(rig):
+    r = rig(detector=BrokenDucker())
+    tap(r)  # waits for TalkChanged(opened)
+    r.triggers.key_event(TriggerEvent("esc", True, time.perf_counter()))
+    assert r.next(TalkChanged, where=lambda e: e.what == "closed").why == "Esc"
+

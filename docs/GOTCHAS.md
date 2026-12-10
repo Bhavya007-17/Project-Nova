@@ -82,6 +82,14 @@ memories aren't shared, this file is.
   throwaway script rebuilds each situation from the logged `via`; counts only, never the text.
 - **Recordings:** in the private voicebar sessions only "check" is clean; "quiet"/"noise" start mid-word (~46 % WER that
   says nothing about STT). `expected_text` is the WER reference. Score WER after normalizing case and punctuation.
+- **External speakers drown the name and the talk (fix F4 demo, 2026-12-09).** On the laptop's own speakers music
+  never bothered him; on a monitor's speakers (HDMI) the laptop mic heard it as nonstop speech. No pause, so:
+  unaddressed stretches of 4.1 s and 9.7 s (cap) were never decoded and "Nova" inside them was lost (the name is
+  looked for only in the first 1.25 s of a stretch, fix F2); inside a session, with the music turned down to 20 %,
+  his words still merged with it into 16.2 s and 22.5 s utterances (one 60 s minute: CPU 99.9 %, 96 partials).
+  His call: use the laptop speakers or headphones to talk to Nova. If external speakers matter later: mute
+  (`audio.duck_to: 0`) plus a sliding name window while the speakers play (~15-20 % of a core), or echo
+  cancellation against the speakers (SPEC §4).
 
 ## Island (Qt Quick)
 - **Use the "basic" render loop** (`QSG_RENDER_LOOP=basic`, set in `nova/island/window.py`): key → first frame
@@ -126,6 +134,13 @@ memories aren't shared, this file is.
 - **One line in `_RULES` moves every Tier 1 answer, not only the ones it is for.** The `statement` rule (F3) changed
   keyed requests too: `nova eval` 96.2 → 96.6 %, false actions on negatives 11 → 9 of 111, but past the follow-up gate
   1 → 2 (a verb-first conversation line now autoscrolls). Rerun `nova eval` after any change to the prompt.
+- **Turning other apps down (fix F4): Windows remembers an app's own volume.** A level set through
+  `ISimpleAudioVolume` sticks to the app (its session identifier, the same for every session and process of that
+  exe) and comes back on its next launch: a test left python.exe at 0.01 in the next python process. So what Nova
+  turned down is written to `data/ducked.json` and put back at the next start; a level he moved since is left alone.
+  `CoTaskMemFree` must not go through `OleDLL` (it returns void, read as an HRESULT). The speakers' peak meter reads
+  after the app's volume (0.25 tone: 0.005 at level 0.02, 0.0025 at 0.01), so the speaker threshold scales with
+  `duck_to`. On his laptop: down 26 ms, back 8 ms. `speaker_peak` is None until `refresh_speakers` has run.
 - **A dismissed talk question ends its command without a result.** `Cancelled("dismissed")` goes out as
   `SessionCancelled`; the asker returns None and the brain publishes nothing for a cancelled command, so nothing from
   the old command lands on the clause that dismissed it.
@@ -345,6 +360,28 @@ memories aren't shared, this file is.
   (it owns the pipe). Extend the self-test instead of asking a human to load things. CfT 149 also started the host
   registered under `Google\Chrome`, so a test harness sets `NOVA_BRIDGE_FILE` to make whichever host starts read
   its bridge.
+- **A test harness serves its own pipe, never the tray app's.** On the shared pipe his Chrome's extension connects
+  too, and the bridge sends each command to whichever Chrome has focus: a self-test run opened the test page in his
+  Chrome and read its map from there. `selftest.py` writes a throwaway bridge file and starts CfT with
+  `NOVA_BRIDGE_FILE` pointing at it, so only CfT's host finds the test's pipe and his Chrome can stay open.
+- **A click in Chrome climbs a ladder (fix F4), each rung timed** (trace `click_rung`; `nova latency` "click rung"
+  and "click by" rows):
+  1. The page map: median 42 ms on YouTube, 45 ms on Canvas, 91 ms on Gmail (his Chrome), 5–15 ms on the test page.
+  2. Chrome's own controls (tabs, toolbar, bookmarks) from the prefetch UIA snapshot: a full read takes 69–144 ms
+     and finds 37–46 clickables outside the page.
+  3. The model picks a page row, only when it is already loaded on the GPU and only in what is left of 1.5 s
+     (27–37 rows: 447–813 ms). A click never waits for a load. Shown only page rows, qwen3.5:4b still answered
+     `ui_click` with a page row's number, so both count. A pick whose row shares no word with his words or the
+     model's asks first ("mailing list options" → "Manage newsletter": 753 ms, then the question).
+  4. Numbers.
+
+  Spoken numbers match written ones on both sides ("forty hours" ↔ "40 hours", "first place" ↔ "1st place"), so
+  a digit name no longer falls through to numbers: about 0.34 s end to end in the self-test.
+- **Chrome's own UI can't be read through UIA without turning web accessibility on.** Any UIA access to a Chrome
+  window switches the page's tree on (CfT 149, `chrome://accessibility`). A cold CfT didn't expose the page within
+  2.8 s of asking. Nova already reads the whole Chrome window for the prefetch, so the Chrome-UI rung reuses that
+  snapshot and drops anything whose centre lies inside the page's document element (UIA control type 50030). It
+  never waits for the page tree: F4's planned wait in `warm_snapshot` was dropped on that evidence.
 
 - **Chrome's built-in PDF viewer can't be scripted.** The content script finds nothing scrollable and reports
   `ok: true, moved: false`, which Nova reads as "Already at the bottom". Send real keys or the wheel to the focused

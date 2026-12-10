@@ -7,7 +7,7 @@ import pytest
 from catalog_fixture import CATALOG
 
 from nova.actions.apps import Outcome
-from nova.actions.chrome import ChromeHands, PageRows
+from nova.actions.chrome import ChromeHands, NotOnPage, PageRows
 from nova.actions.native import ActionError
 from nova.brain.executor import Executor, Pick
 from nova.brain.plan import Plan, Step, step
@@ -39,6 +39,7 @@ class FakeChrome:
         self.last_map = None
         self.last_text = ""
         self.clicks = []
+        self.opens = []
         self.calls = []
         self.fronted = 0
         self.stale_once = False
@@ -66,8 +67,9 @@ class FakeChrome:
     def canvas_text(self, item):
         return "Read chapter 5.\nDo problems 1-4."
 
-    def click(self, element, label=""):
+    def click(self, element, label="", *, open_row=False):
         self.clicks.append((element, label))
+        self.opens.append(open_row)
         if self.stale_once:
             self.stale_once = False
             return {"ok": False, "error": "stale"}
@@ -180,6 +182,25 @@ def test_close_matches_are_a_question():
     pick = hands(elements=PAGE).resolve(step("page_click", description="thermodynamics homework"), None)
     assert isinstance(pick, Pick) and pick.question == "Click which one?" and len(pick.steps) == 2
     assert {s.get("element") for s in pick.steps} == {"0:3", "0:4"}
+
+
+def test_a_miss_is_not_on_the_page_and_the_model_gets_the_rows():  # fix F4: the ladder's model rung
+    h = hands(elements=PAGE)
+    assert h.missed("purple elephant") is None  # no map yet
+    with pytest.raises(NotOnPage):
+        h.resolve(step("page_click", description="purple elephant"), None)
+    with pytest.raises(ActionError) as empty:
+        hands(elements=()).resolve(step("page_click", description="sign in"), None)
+    assert not isinstance(empty.value, NotOnPage)  # nothing on the page: UI Automation, not the model
+    rows = h.missed("purple elephant")
+    assert [s.element.id for s in rows.scored] == [e.id for e in PAGE]  # the last map, nothing new read
+    assert rows.rows()[2] == "3 link: Thermodynamics HW 5"
+    said = step("page_click", description="the thermo homework")
+    assert h.chosen(said, PAGE[2], sure=True) == step("page_click", description="the thermo homework",
+                                                      element="0:3", label="Thermodynamics HW 5")
+    pick = h.chosen(said, PAGE[2], sure=False)
+    assert isinstance(pick, Pick) and pick.question == "Click “Thermodynamics HW 5”?"
+    assert [s.get("element") for s in pick.steps] == ["0:3"]
 
 
 def test_nothing_like_it():
@@ -318,3 +339,11 @@ def test_whats_due_for_one_course():
     assert isinstance(pick, Pick) and pick.detail == "2 due this week for physics" and len(pick.steps) == 2
     none = hands().resolve(step("canvas_due", range="week", item="anything for chemistry due this week"), None)
     assert isinstance(none, Outcome) and none.detail == "Nothing for chemistry due this week"
+
+
+def test_a_click_opens_the_row_unless_he_asks_to_tick_it():
+    """Fix F4: a mail row's checkbox carries the whole row's words; "click on it" opens the row, "tick it" ticks."""
+    h = hands(elements=PAGE)
+    h.run(step("page_click", description="ferngrove bakery", element="0:1", label="Sign in"))
+    h.run(step("page_click", description="tick the ferngrove bakery one", element="0:1", label="Sign in"))
+    assert h.chrome.opens == [True, False]

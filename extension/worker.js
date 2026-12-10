@@ -162,7 +162,7 @@ async function tabFor(args) {
 // tabs that were open before the extension). Returns [{frameId, result}].
 function runNova(fn, args) {
   const nova = globalThis.__nova;
-  if (!nova) return { __missing: true };
+  if (!nova || (nova.version || 0) < 4) return { __missing: true }; // an older content.js stays in an open tab: load this one
   return nova[fn](...args);
 }
 
@@ -306,7 +306,7 @@ const COMMANDS = {
     const tab = await tabFor(args);
     const [frameId, n] = splitId(args.id);
     const nav = navigation(tab.id, (args.highlightMs || 300) + NAV_WAIT_MS);
-    const clicked = inFrames(tab.id, [frameId], "click", [n, { label: args.label || "", highlightMs: args.highlightMs ?? 300 }])
+    const clicked = inFrames(tab.id, [frameId], "click", [n, { label: args.label || "", highlightMs: args.highlightMs ?? 300, openRow: !!args.openRow }])
       .then((rs) => (rs[0] ? rs[0].result : { ok: false, error: "frame gone" }), (e) => ({ ok: false, error: String(e.message || e), lost: true }));
     const first = await Promise.race([clicked.then((r) => ({ from: "page", r })), nav.promise.then((v) => ({ from: "tab", v }))]);
     if (first.from === "tab" && first.v === "navigated") return { ok: true, effect: "navigated", tab: info(await chrome.tabs.get(tab.id)) };

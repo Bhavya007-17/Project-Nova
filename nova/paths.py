@@ -8,6 +8,7 @@ SETTINGS = CONFIG / "settings.local.yaml"  # his settings: git-ignored, made fro
 SHIPPED_SETTINGS = CONFIG / "settings.yaml"  # the defaults as shipped: equal to config.DEFAULT_YAML (a test checks)
 VOCAB = CONFIG / "vocab.yaml"
 ALIASES = CONFIG / "aliases.yaml"
+NUMBERS = CONFIG / "numbers.yaml"  # spoken number words, matched as digits in names (nova/spoken.py)
 DATA = ROOT / "data"
 CATALOG_CACHE = DATA / "catalog.json"
 CHROME_BRIDGE = DATA / "chrome-bridge.json"  # the extension's pipe name + key (nova chrome --install)

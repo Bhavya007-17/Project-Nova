@@ -67,6 +67,25 @@ def test_name_score_tiers():
     assert name_score("x", "") == 0
 
 
+def test_spoken_numbers_match_written_names():  # fix F4: made-up names
+    assert name_score("forty hours", "40 hours") == 4
+    assert name_score("episode three", "Episode 3") == 4
+    assert name_score("first place", "1st place") == 4
+    assert name_score("volume forty four", "Volume 44%") == 4
+    assert name_score("page two", "Page 2 of 9") == 3
+    assert name_score("episode three", "Episode 30") == 0
+    assert name_score("back to top", "Back 2 top") == 0  # sound-alikes are for tag answers only
+    found = rank("forty hours", [t("4 hours", 0, 0), t("40 hours", 100, 0)])
+    assert [x.name for x in found] == ["40 hours"]
+    assert button_named("forty five", [t("45", 0, 0)]) == "45"
+
+
+def test_parse_number_keeps_its_sound_alikes():
+    assert parse_number("for") == 4
+    assert parse_number("first") == 1
+    assert parse_number("twenty one") == 21
+
+
 def test_rank_prefers_exact_over_starts_with():
     found = rank("save", [t("Save as", 0, 0), t("Save", 100, 0), t("Autosave", 200, 0)])
     assert [f.name for f in found] == ["Save"]

@@ -16,7 +16,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from ..actions.native import ActionError
@@ -63,6 +63,9 @@ class StepResult:
     pick_ms: tuple[float, ...] = ()
     step_ms: tuple[float, ...] = ()
     ring_ms: tuple[float, ...] = ()
+    # a click's ladder (fix F4, ``nova.actions.ladder``): the rung that answered ("" none) and (rung, ms) in order
+    rung: str = ""
+    rungs: tuple[tuple[str, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -131,6 +134,7 @@ class Executor:
         self._last: Plan | None = None  # what "do that again" runs
         self._task_last: tuple[str, tuple[Step, ...]] | None = None  # the last task's goal + what it did
         self._kept: dict[int, tuple[Step, ...]] = {}  # this plan's tasks: step index -> the steps they did
+        self._rungs: Any = None  # the step's first click ladder (``hands.take_rungs``), fix F4
 
     @property
     def asker(self) -> Asker:
@@ -180,12 +184,14 @@ class Executor:
         for index, s in enumerate(plan.steps):
             if self._cancel.is_set():
                 return RunResult(False, "Cancelled", tuple(results), True, self._asked, self._started, plan, hold)
+            self._rungs = None
             try:
                 result, extra = self._step(s, ctx, labels, index)
             except _Stop as stop:
                 if stop.failed is not None:
-                    results.append(stop.failed)
+                    results.append(self._with_rungs(stop.failed))
                 return RunResult(False, stop.detail, tuple(results), stop.cancelled, self._asked, self._started, plan)
+            result = self._with_rungs(result)
             results.append(result)
             details.append(result.detail)
             hold = max(hold, extra)
@@ -318,7 +324,19 @@ class Executor:
 
     def _resolve(self, s: Step, ctx: Any) -> Any:
         resolve = getattr(self._hands, "resolve", None)
-        return resolve(s, ctx) if resolve is not None else s
+        try:
+            return resolve(s, ctx) if resolve is not None else s
+        finally:
+            take = getattr(self._hands, "take_rungs", None)
+            rungs = take() if take is not None else None
+            if self._rungs is None:  # the first ladder: an option he chose resolves again, from the page alone
+                self._rungs = rungs
+
+    def _with_rungs(self, result: StepResult) -> StepResult:
+        rungs, self._rungs = self._rungs, None
+        if rungs is None:
+            return result
+        return replace(result, rung=rungs.answered, rungs=tuple(rungs.ms))
 
     def _pick(self, pick: Pick) -> Step | None:
         self._asked = "clarify"

@@ -177,8 +177,12 @@ class Chrome:
         self.last_map = view
         return view
 
-    def click(self, element: str, label: str = "") -> dict[str, Any]:
-        return self._request("page.click", {"id": element, "label": label}, CLICK_S) or {}
+    def click(self, element: str, label: str = "", *, open_row: bool = False) -> dict[str, Any]:
+        """``open_row``: a checkbox / switch in a list row is clicked on the row's own content instead (fix F4)."""
+        args: dict[str, Any] = {"id": element, "label": label}
+        if open_row:
+            args["openRow"] = True
+        return self._request("page.click", args, CLICK_S) or {}
 
     def call(self, fn: str, *args: Any, element: str | None = None, timeout: float = 3.0,
              tab: TabInfo | None = None) -> dict[str, Any]:
@@ -322,6 +326,10 @@ _ASK = {"page_click": "Click which one?", "page_fill": "Type into which one?", "
 _VERB = {"page_click": "Click", "page_fill": "Type into", "scroll_to": "Scroll to"}
 
 
+class NotOnPage(ActionError):
+    """The page map has elements, none of them what he said (fix F4: the ladder goes on to the model, then numbers)."""
+
+
 class ChromeHands:
     def __init__(self, chrome: Chrome, *, now: Callable[[], datetime] = lambda: datetime.now().astimezone()) -> None:
         self.chrome = chrome
@@ -394,7 +402,7 @@ class ChromeHands:
                 secrets = [e for e in view.elements if e.secret]
                 if pagemap.decide(pagemap.rank(secrets, description, kind="click")).kind != "none":
                     raise ActionError("That's a password field — I never type there.")
-            raise ActionError(f"Couldn't find “{_cut(description)}” on this page.")
+            raise NotOnPage(f"Couldn't find “{_cut(description)}” on this page.")
         if decision.kind == "one" and decision.best is not None:
             return _target(s, decision.best)
         options = tuple(_target(s, e) for e in decision.options)
@@ -402,6 +410,23 @@ class ChromeHands:
             return Pick(f"{_VERB[s.action]} “{_cut(decision.options[0].name)}”?", (pagemap.label(decision.options[0]),),
                         options)
         return Pick(_ASK[s.action], tuple(pagemap.label(e) for e in decision.options), options)
+
+    def missed(self, description: str) -> PageRows | None:
+        """The last page map's best rows for what its ranking missed (fix F4, the ladder's model rung): no new read."""
+        last = self.chrome.last_map
+        if last is None or not last.elements:
+            return None
+        top = pagemap.top_for_llm(last.elements, description, now=self._now().replace(tzinfo=None), limit=LLM_ROWS,
+                                  viewport=last.viewport)
+        return PageRows(tuple(top), last.ms, None) if top else None
+
+    @staticmethod
+    def chosen(s: Step, element: pagemap.Element, *, sure: bool) -> Step | Pick:
+        """``s`` pointed at the element the model picked: as it is when the model is sure, else asked first."""
+        target = _target(s, element)
+        if sure:
+            return target
+        return Pick(f"{_VERB[s.action]} “{_cut(element.name)}”?", (pagemap.label(element),), (target,))
 
     def _canvas_due(self, name: str, asked: str = "") -> Pick | Outcome:
         self._need()
@@ -511,14 +536,17 @@ class ChromeHands:
     def _click(self, s: Step) -> Outcome:
         a = s.args
         label = str(a.get("label") or a.get("description") or "")
-        result = self.chrome.click(a["element"], label)
+        open_row = not pagemap.toggles(str(a.get("description") or ""))  # his words, not the element's name
+        result = self.chrome.click(a["element"], label, open_row=open_row)
         if not result.get("ok") and result.get("error") == "stale":
             again = self._resolve_element(step("page_click", description=str(a.get("description") or label)))
             if not isinstance(again, Step) or str(again.get("label")) != label:
                 raise ActionError("The page changed — say it again?")
-            result = self.chrome.click(str(again.get("element")), label)
+            result = self.chrome.click(str(again.get("element")), label, open_row=open_row)
         if not result.get("ok"):
             raise ActionError(_page_problem(result, label))
+        if result.get("row"):
+            _log.info("page click: a box in a list row -> the row (%s)", result.get("effect"))
         return Outcome(f"Clicked “{_cut(label)}”", str(result.get("effect") or ""))
 
     # --- for the executor's other questions --------------------------------------------------------------------------

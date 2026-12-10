@@ -102,6 +102,12 @@ def test_rows_can_be_found_by_number_and_text_lines_for_the_model():
     assert rows.lines(out, limit=1) == ['1 button "Save"']
 
 
+def test_shares_word_reads_spoken_numbers_as_digits():  # fix F4
+    assert rows.shares_word("forty hours", 'link "40 hours of rain"')
+    assert rows.shares_word("three", "Episode 3")
+    assert not rows.shares_word("three", "Episode 30")
+
+
 def test_shares_word_ignores_filler_verbs_and_ui_nouns():
     assert rows.shares_word("turn on word wrap", "Click “Word wrap”")
     assert rows.shares_word("add a page number", "Click “Page numbering”")  # a stem: number / numbering

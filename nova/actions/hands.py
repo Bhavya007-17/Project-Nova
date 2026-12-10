@@ -27,9 +27,10 @@ from .scrolling import Scroller
 from . import input as keyboard
 from .apps import Outcome
 from .catalog import App, Catalog, short_name
-from .chrome import ChromeHands
+from .chrome import ChromeHands, NotOnPage
+from .ladder import APP_S, CHROME_S, Ladder, Rungs
 from .native import ActionError, Win
-from .pointing import Found, Pointer, verb_for
+from .pointing import SURE, Found, Pointer, verb_for
 from .taskworld import Narrator, WindowWorld
 from .uia import FocusReader
 
@@ -122,6 +123,9 @@ class WindowsHands:
         self._pointed: threading.Timer | None = None  # takes a "where is X" ring down
         self.rewriter: rewrite_.Rewriter | None = None  # the local model rewriting a selection (Stage 07e)
         self._rewritten: _Rewritten | None = None  # the last rewrite, until another edit (brain thread only)
+        # Chrome's model rung (fix F4): (what he said, the page rows, seconds left) -> (row, confidence) or None
+        self.page_meaning: Callable[[str, Sequence[str], float], tuple[int, float] | None] | None = None
+        self._rungs: Rungs | None = None  # the last click's ladder, for the trace (brain thread only)
 
     @property
     def chrome(self) -> ChromeHands | None:
@@ -133,7 +137,9 @@ class WindowsHands:
         """Page / Canvas / named-tab steps are resolved in Chrome first (``nova.actions.chrome``); "click X" on the
         window in front (the page map when Chrome is in front, UI Automation otherwise); a number to its label."""
         if s.action == "ui_click":
-            return self._resolve_click(s, ctx)
+            return self._laddered(s, ctx, self._resolve_click)
+        if s.action == "page_click" and self._chrome is not None:
+            return self._laddered(s, ctx, self._resolve_page_click)
         if s.action == "pick":
             return self._resolve_pick(s)
         if s.action == "open_path" and not s.get("path"):
@@ -159,14 +165,83 @@ class WindowsHands:
             return None
         return self.pointer.button_named(win, text)
 
-    def _resolve_click(self, s: Step, ctx: object) -> object:
-        name = str(s.get("name") or "")
-        if verb_for(s.get("button"), s.get("count")) == "click" and self._chrome_front():
-            try:  # the page first; Chrome's own buttons (and anything the page map misses) through UIA below
-                return self._chrome.resolve(Step("page_click", {"description": name}), ctx)
-            except ActionError as error:
-                _log.info("page map: %s; trying UI Automation", error)
-        found = self.pointer.locate(self._front(), name, str(s.get("role") or ""), str(s.get("near") or ""))
+    def take_rungs(self) -> Rungs | None:
+        """The last click's rungs (fix F4, trace ``click_rung``), once; None when no click resolved since."""
+        rungs, self._rungs = self._rungs, None
+        return rungs
+
+    def _laddered(self, s: Step, ctx: object, climb: Callable[[Step, object, Ladder], object]) -> object:
+        ladder = Ladder()
+        try:
+            return climb(s, ctx, ladder)
+        finally:
+            self._rungs = ladder.done()
+
+    def _resolve_click(self, s: Step, ctx: object, ladder: Ladder) -> object:
+        """Chrome in front: page map -> Chrome's own controls -> the model on the page rows -> numbers (fix F4); an
+        empty or unreadable page map -> the whole window through UI Automation. Any other window: ``locate``."""
+        name, role, near = str(s.get("name") or ""), str(s.get("role") or ""), str(s.get("near") or "")
+        if verb_for(s.get("button"), s.get("count")) != "click" or not self._chrome_front():
+            return self._located_step(s, name, self.pointer.locate(self._front(), name, role, near, ladder=ladder,
+                                                                   budget_s=APP_S))
+        page = Step("page_click", {"description": name})
+        try:
+            with ladder.rung("page"):
+                return ladder.answer("page", self._chrome.resolve(page, ctx))
+        except NotOnPage as error:
+            _log.info("page map: %s", error)
+        except ActionError as error:
+            _log.info("page map: %s; trying UI Automation", error)
+            return self._located_step(s, name, self.pointer.locate(self._front(), name, role, near, ladder=ladder,
+                                                                   budget_s=CHROME_S))
+        win = self._front()
+        with ladder.rung("chrome_ui"):
+            found = self.pointer.chrome_ui(win, name, role)
+        if found is not None:
+            return ladder.answer("chrome_ui", self._located_step(s, name, found))
+        return self._missed_on_page(page, name, ladder)
+
+    def _resolve_page_click(self, s: Step, ctx: object, ladder: Ladder) -> object:
+        """A page step that names its element ("the first video", Tier 0 / Tier 1): the page map, then the model and
+        numbers when it misses (fix F4)."""
+        try:
+            with ladder.rung("page"):
+                return ladder.answer("page", self._chrome.resolve(s, ctx))
+        except NotOnPage as error:
+            _log.info("page map: %s", error)
+            missed = error
+        description = str(s.get("description") or "")
+        return self._missed_on_page(s, description, ladder, missed)
+
+    def _missed_on_page(self, page: Step, name: str, ladder: Ladder, missed: NotOnPage | None = None) -> object:
+        """The page map has elements, none named ``name``: the model picks one of its rows within what is left of the
+        click's 1.5 s, else numbers on the window (only with Chrome in front: they would land on another window)."""
+        picked = self._page_pick(page, name, ladder)
+        if picked is not None:
+            return ladder.answer("model", picked)
+        if missed is not None and not self._chrome_front():
+            raise missed
+        with ladder.rung("numbers"):
+            shown = self.pointer.miss(self._front(), name)
+        return ladder.answer(shown.method, shown)
+
+    def _page_pick(self, page: Step, name: str, ladder: Ladder) -> Step | Pick | None:
+        ask, chrome = self.page_meaning, self._chrome
+        if ask is None or chrome is None:
+            return None
+        with ladder.rung("model"):
+            rows = chrome.missed(name)
+            lines = rows.rows() if rows is not None else []
+            try:
+                answer = ask(name, lines, ladder.left(CHROME_S)) if lines else None
+            except Exception:  # noqa: BLE001 - a model failure is never worse than numbers
+                _log.warning("page pick failed", exc_info=True)
+                answer = None
+        if rows is None or answer is None or not 1 <= answer[0] <= len(lines):
+            return None
+        return chrome.chosen(page, rows.scored[answer[0] - 1].element, sure=answer[1] >= SURE)
+
+    def _located_step(self, s: Step, name: str, found: Found | Outcome) -> object:
         if isinstance(found, Outcome):
             return found  # numbers on the candidates: he answers with one
         self._located += 1
