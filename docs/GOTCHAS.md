@@ -82,6 +82,14 @@ memories aren't shared, this file is.
   throwaway script rebuilds each situation from the logged `via`; counts only, never the text.
 - **Recordings:** in the private voicebar sessions only "check" is clean; "quiet"/"noise" start mid-word (~46 % WER that
   says nothing about STT). `expected_text` is the WER reference. Score WER after normalizing case and punctuation.
+- **External speakers drown the name and the talk (fix F4 demo, 2026-12-09).** On the laptop's own speakers music
+  never bothered him; on a monitor's speakers (HDMI) the laptop mic heard it as nonstop speech. No pause, so:
+  unaddressed stretches of 4.1 s and 9.7 s (cap) were never decoded and "Nova" inside them was lost (the name is
+  looked for only in the first 1.25 s of a stretch, fix F2); inside a session, with the music turned down to 20 %,
+  his words still merged with it into 16.2 s and 22.5 s utterances (one 60 s minute: CPU 99.9 %, 96 partials).
+  His call: use the laptop speakers or headphones to talk to Nova. If external speakers matter later: mute
+  (`audio.duck_to: 0`) plus a sliding name window while the speakers play (~15-20 % of a core), or echo
+  cancellation against the speakers (SPEC §4).
 
 ## Island (Qt Quick)
 - **Use the "basic" render loop** (`QSG_RENDER_LOOP=basic`, set in `nova/island/window.py`): key → first frame
