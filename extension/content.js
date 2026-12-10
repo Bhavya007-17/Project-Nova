@@ -11,7 +11,7 @@
 //   caret(limit, opts)              dictation: the focused field and the text before its caret (+ selection: rewrite)
 //   docsReady({focus, timeout})     Google Docs: wait until the editor is up (and focus it)
 (() => {
-  if (globalThis.__nova && globalThis.__nova.version >= 3) return;
+  if (globalThis.__nova && globalThis.__nova.version >= 4) return;
 
   const ACTIONABLE = [
     "a[href]", "button", "input:not([type=hidden])", "select", "textarea", "summary", "label[for]",
@@ -24,6 +24,7 @@
   const SECTIONS = "section[aria-label],section[aria-labelledby],[role=region][aria-label],nav[aria-label],aside[aria-label],[role=complementary][aria-label],form[aria-label]";
   const LANDMARKS = "nav,aside,header,footer,form,dialog,[role=navigation],[role=complementary],[role=banner],[role=contentinfo],[role=search],[role=dialog],[role=menu],[role=tablist]";
   const ROWS = "tr,li,[role=row],[role=listitem],article,[role=article]";
+  const TOGGLES = "input[type=checkbox],input[type=radio],[role=checkbox],[role=radio],[role=switch],[role=menuitemcheckbox],[role=menuitemradio]";
   const SECRET = /pass(word|code|wd)|\bpin\b|cvv|cvc|security.?code|card.?number|ccnum|credit.?card/i;
   const MAX_IDS = 4000;
 
@@ -323,9 +324,9 @@
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  function pointer(el, type) {
+  function pointer(el, type, at = null) {
     const r = el.getBoundingClientRect();
-    const init = { bubbles: true, cancelable: true, composed: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0, buttons: type.endsWith("down") ? 1 : 0 };
+    const init = { bubbles: true, cancelable: true, composed: true, view: window, clientX: at ? at.x : r.left + r.width / 2, clientY: at ? at.y : r.top + r.height / 2, button: 0, buttons: type.endsWith("down") ? 1 : 0 };
     const event = type.startsWith("pointer") ? new PointerEvent(type, { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true }) : new MouseEvent(type, init);
     el.dispatchEvent(event);
   }
@@ -353,6 +354,25 @@
     });
   }
 
+  // A list row's checkbox he didn't ask to tick (a mail list names the box by the whole row, so "click on <sender>"
+  // lands on it): the spot on the row's own content where a person clicks to open it (fix F4). Null: no such spot, or
+  // not a box in a row: click the element itself.
+  function rowSpot(el) {
+    const row = el.matches(ROWS) ? el : el.parentElement && el.parentElement.closest(ROWS);
+    if (!row || !(el.matches(TOGGLES) || (el === row && row.querySelector(TOGGLES)))) return null;
+    const r = row.getBoundingClientRect();
+    const y = Math.min(Math.max(r.top + r.height / 2, 0), innerHeight - 1);
+    for (const f of [0.5, 0.6, 0.4, 0.7, 0.3]) {
+      const x = Math.min(Math.max(r.left + r.width * f, 0), innerWidth - 1);
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || !row.contains(hit) || hit.closest(TOGGLES) || hit.closest("[data-nova]")) continue;
+      const own = hit.closest(ACTIONABLE);
+      const inRow = own && own !== row && row.contains(own);
+      if (inRow ? own.matches("a[href],[role=link]") : own === row || getComputedStyle(hit).cursor === "pointer") return { el: hit, row, x, y };
+    }
+    return null;
+  }
+
   async function click(n, opts = {}) {
     const el = element(n);
     if (!el) return { ok: false, error: "stale" };
@@ -360,22 +380,26 @@
     if (opts.label && clean(opts.label) !== name) return { ok: false, error: "stale", name };
     if (el.disabled || el.getAttribute("aria-disabled") === "true") return { ok: false, error: "disabled", name };
     el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+    let spot = opts.openRow ? rowSpot(el) : null;
     const wait = opts.highlightMs ?? 300;
     if (wait > 0) {
-      light(el, wait + 200);
+      light(spot ? spot.row : el, wait + 200);
       await sleep(wait);
     }
     unlight();
+    if (spot && !spot.el.isConnected) spot = rowSpot(el);
+    const target = spot ? spot.el : el;
+    const at = spot ? { x: spot.x, y: spot.y } : null;
     const watching = watch(opts.watchMs || 400);
-    pointer(el, "pointerdown");
-    pointer(el, "mousedown");
-    if (el.focus) el.focus({ preventScroll: true });
-    pointer(el, "pointerup");
-    pointer(el, "mouseup");
-    if (typeof el.click === "function") el.click();
-    else el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: window }));
+    pointer(target, "pointerdown", at);
+    pointer(target, "mousedown", at);
+    if (!spot && el.focus) el.focus({ preventScroll: true });
+    pointer(target, "pointerup", at);
+    pointer(target, "mouseup", at);
+    if (typeof target.click === "function") target.click();
+    else target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: window, clientX: at ? at.x : 0, clientY: at ? at.y : 0 }));
     const effect = await watching;
-    return { ok: true, effect, name };
+    return { ok: true, effect, name, row: !!spot };
   }
 
   // --- fill ------------------------------------------------------------------------------------------------------
@@ -648,5 +672,5 @@
     return { ok: false, ms: Math.round(performance.now() - started) };
   }
 
-  globalThis.__nova = { version: 3, map, click, fill, read, highlight, wait, scroll, scrollTo, kind, describe, canvasItems, caret, docsReady };
+  globalThis.__nova = { version: 4, map, click, fill, read, highlight, wait, scroll, scrollTo, kind, describe, canvasItems, caret, docsReady };
 })();

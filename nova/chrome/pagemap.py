@@ -49,6 +49,8 @@ _GENERIC = frozenset({"assignment", "assignments", "homework", "hw", "item", "st
 _SYNONYMS = {"homework": ("hw", "assignment"), "hw": ("homework",), "assignment": ("hw", "homework"),
              "login": ("log", "sign"), "signin": ("sign",), "logout": ("log", "sign"), "settings": ("preferences",),
              "x": ("close",), "close": ("x", "dismiss")}
+_TOGGLE_WORDS = frozenset({"tick", "untick", "check", "uncheck", "checkbox", "checkboxes", "checkmark", "toggle",
+                           "select", "deselect", "unselect", "switch", "enable", "disable", "radio"})
 _ROLE_WORDS = {
     "button": frozenset({"button"}), "buttons": frozenset({"button"}),
     "link": frozenset({"link"}), "links": frozenset({"link"}),
@@ -142,6 +144,12 @@ def words(text: str) -> list[str]:
     """Lower case words, punctuation gone, spoken numbers as digits ("Forty hours?" -> ["40", "hours"]): the same
     on his side and the page's."""
     return spoken.digits(_WORD.findall(text.lower().replace("'", "").replace("’", "")))
+
+
+def toggles(text: str) -> bool:
+    """Does he ask to tick / select a box ("tick the X one", "select the email from X") rather than open what it's
+    in? A mail row's checkbox is named by the whole row, so "click on X" lands on it (fix F4)."""
+    return not _TOGGLE_WORDS.isdisjoint(words(text))
 
 
 @dataclass(frozen=True)

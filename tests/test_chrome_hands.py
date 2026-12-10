@@ -39,6 +39,7 @@ class FakeChrome:
         self.last_map = None
         self.last_text = ""
         self.clicks = []
+        self.opens = []
         self.calls = []
         self.fronted = 0
         self.stale_once = False
@@ -66,8 +67,9 @@ class FakeChrome:
     def canvas_text(self, item):
         return "Read chapter 5.\nDo problems 1-4."
 
-    def click(self, element, label=""):
+    def click(self, element, label="", *, open_row=False):
         self.clicks.append((element, label))
+        self.opens.append(open_row)
         if self.stale_once:
             self.stale_once = False
             return {"ok": False, "error": "stale"}
@@ -337,3 +339,11 @@ def test_whats_due_for_one_course():
     assert isinstance(pick, Pick) and pick.detail == "2 due this week for physics" and len(pick.steps) == 2
     none = hands().resolve(step("canvas_due", range="week", item="anything for chemistry due this week"), None)
     assert isinstance(none, Outcome) and none.detail == "Nothing for chemistry due this week"
+
+
+def test_a_click_opens_the_row_unless_he_asks_to_tick_it():
+    """Fix F4: a mail row's checkbox carries the whole row's words; "click on it" opens the row, "tick it" ticks."""
+    h = hands(elements=PAGE)
+    h.run(step("page_click", description="ferngrove bakery", element="0:1", label="Sign in"))
+    h.run(step("page_click", description="tick the ferngrove bakery one", element="0:1", label="Sign in"))
+    assert h.chrome.opens == [True, False]

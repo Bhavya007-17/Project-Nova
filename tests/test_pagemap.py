@@ -4,7 +4,7 @@ from datetime import datetime
 
 import pytest
 
-from nova.chrome.pagemap import Element, PageView, decide, llm_rows, points_at_page, rank, wants_sections
+from nova.chrome.pagemap import Element, PageView, decide, llm_rows, points_at_page, rank, toggles, wants_sections
 
 NOW = datetime(2026, 11, 4, 15, 0)  # a Wednesday
 
@@ -226,3 +226,13 @@ def test_an_ordinal_still_counts_in_page_order_unless_a_name_says_it():
                        now=NOW)).best.id == "v:6"
     form = (el("f:1", "Email", role="textbox", editable=True), el("f:2", "First name", role="textbox", editable=True))
     assert decide(rank(form, "first name", now=NOW)).best.id == "f:2"
+
+
+def test_toggles_hears_a_box_to_tick_not_a_thing_to_open():
+    """Fix F4: "click on Ferngrove Bakery" in a mail list ticked the row's checkbox; only these words mean tick it."""
+    for said in ("tick the ferngrove bakery one", "select the email from ferngrove bakery", "check remember me",
+                 "uncheck the newsletter", "the ferngrove checkbox", "toggle captions", "untick it"):
+        assert toggles(said), said
+    for said in ("ferngrove bakery", "the email from ferngrove bakery", "open the pancake email", "click on 40 hours",
+                 "the checkout button"):
+        assert not toggles(said), said

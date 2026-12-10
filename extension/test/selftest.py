@@ -259,6 +259,9 @@ def main() -> int:
         run("click episode three", "episode 3", check=lambda r: started_within(r, 300))
         run("click on first place", "1st place", check=lambda r: started_within(r, 300))
         run("click purple elephant", check=lambda r: "don't see" in r["detail"] and answered(r) == "numbers")
+        # Fix F4: a mail row's checkbox is named by the whole row: "click on <sender>" opens the row, "checkbox" ticks.
+        run("click on ferngrove bakery", "opened pancakes")
+        run("click the ferngrove bakery checkbox", "ticked pancakes true")
         hands.pointer.hide()
         run("go to canvas", check=lambda r: r["detail"].startswith("Opened"))
         run("what's due this week", choices=[None], check=lambda r: r["detail"].startswith("3 due this week"))

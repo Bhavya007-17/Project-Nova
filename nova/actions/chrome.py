@@ -177,8 +177,12 @@ class Chrome:
         self.last_map = view
         return view
 
-    def click(self, element: str, label: str = "") -> dict[str, Any]:
-        return self._request("page.click", {"id": element, "label": label}, CLICK_S) or {}
+    def click(self, element: str, label: str = "", *, open_row: bool = False) -> dict[str, Any]:
+        """``open_row``: a checkbox / switch in a list row is clicked on the row's own content instead (fix F4)."""
+        args: dict[str, Any] = {"id": element, "label": label}
+        if open_row:
+            args["openRow"] = True
+        return self._request("page.click", args, CLICK_S) or {}
 
     def call(self, fn: str, *args: Any, element: str | None = None, timeout: float = 3.0,
              tab: TabInfo | None = None) -> dict[str, Any]:
@@ -532,14 +536,17 @@ class ChromeHands:
     def _click(self, s: Step) -> Outcome:
         a = s.args
         label = str(a.get("label") or a.get("description") or "")
-        result = self.chrome.click(a["element"], label)
+        open_row = not pagemap.toggles(str(a.get("description") or ""))  # his words, not the element's name
+        result = self.chrome.click(a["element"], label, open_row=open_row)
         if not result.get("ok") and result.get("error") == "stale":
             again = self._resolve_element(step("page_click", description=str(a.get("description") or label)))
             if not isinstance(again, Step) or str(again.get("label")) != label:
                 raise ActionError("The page changed — say it again?")
-            result = self.chrome.click(str(again.get("element")), label)
+            result = self.chrome.click(str(again.get("element")), label, open_row=open_row)
         if not result.get("ok"):
             raise ActionError(_page_problem(result, label))
+        if result.get("row"):
+            _log.info("page click: a box in a list row -> the row (%s)", result.get("effect"))
         return Outcome(f"Clicked “{_cut(label)}”", str(result.get("effect") or ""))
 
     # --- for the executor's other questions --------------------------------------------------------------------------

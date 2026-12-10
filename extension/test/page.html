@@ -11,6 +11,9 @@
   .hidden { display: none; }
   .ghost { visibility: hidden; }
   .offscreen { position: absolute; left: -9999px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .box { width: 14px; height: 14px; border: 1px solid #555; }
+  .subject { cursor: pointer; }
   table { border-collapse: collapse; margin: 8px 0; }
   td, th { border: 1px solid #ccc; padding: 4px 8px; }
   #spacer { height: 1600px; }
@@ -52,6 +55,23 @@
     <a href="#first" onclick="say('1st place')">1st place</a> ·
     <button type="button" onclick="say('newsletter')">Manage newsletter</button>
   </p>
+
+  <h2>Mail</h2>
+  <!-- Like a mail list: each row's checkbox is named by the whole row, the row opens on a click on its content -->
+  <table style="width: 100%; table-layout: fixed">
+    <tr class="mail-row" data-k="pancakes">
+      <td style="width: 32px"><div role="checkbox" aria-checked="false" aria-labelledby="sum-pancakes" tabindex="0" class="box"></div></td>
+      <td style="width: 25%">Ferngrove Bakery</td>
+      <td><div role="link" class="subject">Pancake recipes for the weekend</div><span id="sum-pancakes" class="sr">unread, Ferngrove Bakery, Pancake recipes for the weekend, 7:58 PM</span></td>
+      <td style="width: 10%">7:58 PM</td>
+    </tr>
+    <tr class="mail-row" data-k="tides">
+      <td style="width: 32px"><div role="checkbox" aria-checked="false" aria-labelledby="sum-tides" tabindex="0" class="box"></div></td>
+      <td style="width: 25%">Quillmark Harbour</td>
+      <td><div role="link" class="subject">Tide tables for March</div><span id="sum-tides" class="sr">unread, Quillmark Harbour, Tide tables for March, 6:12 PM</span></td>
+      <td style="width: 10%">6:12 PM</td>
+    </tr>
+  </table>
 
   <h2>Cards</h2>
   <div class="card" id="card-thermo" onclick="say('thermo card')">Thermodynamics</div>
@@ -101,6 +121,15 @@
   root.getElementById("shadow-btn").addEventListener("click", () => say("shadow"));
   document.getElementById("search").addEventListener("keydown", (e) => { if (e.key === "Enter") say("searched " + e.target.value); });
   document.getElementById("user").addEventListener("input", (e) => say("typed " + e.target.value));
+  for (const row of document.querySelectorAll(".mail-row")) {
+    const box = row.querySelector("[role=checkbox]");
+    row.addEventListener("click", (e) => { if (!e.target.closest("[role=checkbox]")) say("opened " + row.dataset.k); });
+    box.addEventListener("click", (e) => {
+      e.stopPropagation();
+      box.setAttribute("aria-checked", String(box.getAttribute("aria-checked") !== "true"));
+      say("ticked " + row.dataset.k + " " + box.getAttribute("aria-checked"));
+    });
+  }
 </script>
 </body>
 </html>
