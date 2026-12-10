@@ -126,7 +126,12 @@ Then load the Chrome extension once: `chrome://extensions` → **Developer mode*
 
 ```powershell
 uv run nova            # tray app; the island appears when you talk
+.venv\Scripts\novaw.exe   # the same tray app without a console window
 ```
+
+To start Nova at login, put a shortcut to `.venv\Scripts\novaw.exe` (start in: the repo folder) in your Startup
+folder (`Win + R` → `shell:startup`). That's how it runs on the reference laptop. Only one Nova runs at a time:
+quit it from the tray before starting another.
 
 No Copilot key? Use the chord **Ctrl + Alt + N** (hold or tap, same as the Copilot key), or just say "Nova, …".
 
@@ -177,18 +182,21 @@ history), `models/`. All git-ignored.
 
 ## Numbers
 
-Measured on the reference laptop (Core Ultra 9 285H, RTX 5070 Laptop 8 GB) from real use, in ms from the end of
-speech (`uv run nova latency`):
+Measured on the reference laptop (Core Ultra 9 285H, RTX 5070 Laptop 8 GB) in the fix track's live demos
+(Dec 9–10, 2026; every command inside a talk session), in ms from the end of speech
+(`uv run nova latency --since 2026-12-09T14:00 --check`; budgets in `config/latency_budgets.yaml`):
 
-| Path | First action p50 | p95 | Done p50 |
-|---|---|---|---|
-| Tier 0 commands (no AI), 108 commands | 276 | 536 | 436 |
-| Tier 1 local LLM on GPU, 35 commands | 1670 | 6958 | 1806 |
-| Click on a web page, 18 commands | 300 | 1454 | 841 |
-| Dictation segment lands, 21 segments | 79 | 359 | 720 |
+| Path | First action p50 | p95 | Done p50 | p95 budget |
+|---|---|---|---|---|
+| Tier 0 (no AI), 43 commands | 361 | 414 | 398 | 800 |
+| Tier 1 local LLM on GPU, 13 commands | 972 | 1358 | 1053 | 1500 |
+| Click in Chrome (page map → Chrome's controls → model), 8 commands | 462 | 1331 | 833 | 1500 |
+| Speech → final text, 2250 utterances | 354 | 468 | | |
 
+Dictation segment lands 79 ms p50 / 359 ms p95 after the pause (21 segments, November).
 Intent eval (`nova eval`): **95.8 %** plans correct (251 / 262); **0 false actions** behind the follow-up gate.
-Island: key press → first frame 10–19 ms. Idle: ~2 % of one core.
+Island: key press → first frame 10–19 ms. Idle (no speech): ~1.7 % of one core, 0.8–0.9 GB. 57 min of a podcast on the laptop
+speakers: ~12 % of one core, 2.2 s of decoding per minute, no keyboard-hook misses.
 
 ## Roadmap
 

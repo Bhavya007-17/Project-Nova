@@ -90,6 +90,10 @@ memories aren't shared, this file is.
   His call: use the laptop speakers or headphones to talk to Nova. If external speakers matter later: mute
   (`audio.duck_to: 0`) plus a sliding name window while the speakers play (~15-20 % of a core), or echo
   cancellation against the speakers (SPEC §4).
+- **A leftover process can hold the mic, and then Nova acts as if he were on a call** (F4 demo, 2026-12-09 21:59): an
+  old Claude Code exe (`claude.exe.old.*`) still had an active capture session, so the gate read the mic as busy
+  (`skipped` reason `mic-busy` names the app): speech without the name or key is ignored and a session's clauses are
+  safe-only (SPEC §5). Check that reason first when Nova seems deaf to plain speech; ending the process clears it.
 
 ## Island (Qt Quick)
 - **Use the "basic" render loop** (`QSG_RENDER_LOOP=basic`, set in `nova/island/window.py`): key → first frame
@@ -150,6 +154,10 @@ memories aren't shared, this file is.
 - **A dismissed talk question ends its command without a result.** `Cancelled("dismissed")` goes out as
   `SessionCancelled`; the asker returns None and the brain publishes nothing for a cancelled command, so nothing from
   the old command lands on the clause that dismissed it.
+- **Open (F4 demo, HDMI speakers): a one-word clause made the model press `media:play`.** In one talk, "stop the
+  video" ran (Tier 0 `media:stop` + `media:pause`, ~0.74 s), then a one-word clause 5 s later went to Tier 1 on the
+  GPU and came back `media:play` (1,039 ms), undoing the stop. Not yet reproduced on the laptop speakers. A one-word
+  clause that isn't a known command probably shouldn't reach the model in a talk; not fixed.
 
 ## Local LLM (Ollama 0.30–0.40)
 - **Never pick a `*-cloud` tag** — Ollama lists cloud models next to local ones. `is_cloud()` filters them.
@@ -383,6 +391,11 @@ memories aren't shared, this file is.
 
   Spoken numbers match written ones on both sides ("forty hours" ↔ "40 hours", "first place" ↔ "1st place"), so
   a digit name no longer falls through to numbers: about 0.34 s end to end in the self-test.
+- **A mail list names a row's checkbox by the whole row** (fix F4, Gmail): "click on <sender>" matched the box and
+  ticked it. Unless his words name a toggle ("tick", "select", "check"...; `pagemap.toggles`), a click on a checkbox,
+  radio or switch inside a list row is sent with `openRow`: content.js clicks the row's own content instead (half-way
+  across, then 60/40/70/30 %, the first spot that isn't a toggle), so the mail opens. That is content script v4: after
+  pulling, reload the unpacked extension, or v3 answers and ticks the box.
 - **Chrome's own UI can't be read through UIA without turning web accessibility on.** Any UIA access to a Chrome
   window switches the page's tree on (CfT 149, `chrome://accessibility`). A cold CfT didn't expose the page within
   2.8 s of asking. Nova already reads the whole Chrome window for the prefetch, so the Chrome-UI rung reuses that
@@ -418,6 +431,16 @@ memories aren't shared, this file is.
 - `nova eval --sessions --replay N` writes its WAV, SSML and traces to `.foreman/scratch/replay/`; SAPI speaks into
   the file, never the speakers. Set `PYTHONIOENCODING=utf-8` when redirecting its output (the console code page
   turns "…" and "≥" into "?").
+- **His settings are `config/settings.local.yaml` (git-ignored, fix F1b).** The first run copies the shipped
+  `settings.yaml` there; after that Nova reads only the local file, so an edit to the shipped one changes nothing on a
+  laptop that has one. Tell him to change the local file (the tray's "Open settings" opens it).
+- **On his laptop Nova starts at login** from `Nova.lnk` in the Startup folder (`.venv\Scripts\novaw.exe`, start in
+  `C:\dev\nova`; made by hand in F1b, no code writes it). A named mutex (`Local\Nova.VoiceLayer`) keeps it to one
+  copy, so a second start, from a test or `uv run nova`, says "Nova is already running" and exits: quit the tray app
+  first, or run checks that don't need the real app.
+- **`nova latency` puts click commands on rows of their own** (fix F5: `click`, `native click`, `click → numbers`),
+  out of the tier rows, because a click's time is mostly the ladder's, not the tier's. `--check` holds every row with
+  5+ samples to `config/latency_budgets.yaml`; the shipped numbers are SPEC §16's.
 
 ## Working on someone's real laptop
 - Anything that sends keys, pastes or takes focus goes to whatever window is in front. Run focus-free checks first,
