@@ -375,3 +375,13 @@ def test_a_steer_and_the_guides_do_it_button_reach_the_running_task():
     brain._on_steered(IslandAction("do-it", 2.0))
     brain._on_steered(IslandAction("yes", 3.0))  # an answer, for the asker only
     assert brain._hands.steered == ["next", "do"]
+
+
+def test_a_click_step_traces_its_rungs():  # fix F4
+    from nova.brain.brain import _click_rung
+    from nova.brain.executor import StepResult
+
+    click = StepResult("ui_click", True, "Clicked", 900.0, rung="model",
+                       rungs=(("page", 41.26), ("chrome_ui", 30.0), ("model", 700.04)))
+    assert _click_rung(click) == {"click_rung": {"answered": "model", "page": 41.3, "chrome_ui": 30.0, "model": 700.0}}
+    assert _click_rung(StepResult("volume", True, "Up", 5.0)) == {}

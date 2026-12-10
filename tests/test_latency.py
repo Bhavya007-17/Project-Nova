@@ -98,3 +98,22 @@ def test_dictation_segments_from_the_pause_and_from_speech():
     assert rows["dictation segment"].count == 3 and rows["dictation segment"].ok == 2
     assert rows["dictation segment"].p50 == 90.0 and rows["dictation segment"].total_p50 == 700.0
     assert rows["  misheard word fixed"].p50 == 1100.0
+
+
+def test_click_rungs_get_rows_per_rung_and_per_answer():  # fix F4
+    def click(rung, ok=True):
+        return {**rec(type_="ui_click", ok=ok), "steps": [{"action": "ui_click", "ok": ok, "ms": 900.0, "method": "",
+                                                           "detail": "", "click_rung": rung}]}
+
+    records = [click({"answered": "page", "page": 40.0}), click({"answered": "page", "page": 60.0}),
+               click({"answered": "model", "page": 50.0, "chrome_ui": 30.0, "model": 700.0}),
+               click({"answered": "", "page": 20.0}, ok=False), click({"answered": "page", "page": "x"}), rec()]
+    rows = {row.name: row for row in summarize(records)}
+    assert rows["click rung page"].count == 4 and rows["click rung page"].p50 == 45
+    assert rows["click rung model"].count == 1 and rows["click rung model"].p50 == 700
+    assert rows["click by page"].count == 2 and rows["click by page"].p50 == 50 and rows["click by page"].ok == 2
+    assert rows["click by model"].p50 == 780  # the whole ladder
+    assert rows["click by nothing"].ok == 0
+    shown = render(list(rows.values()))
+    assert "click by model" in shown and "2/2" in shown and "1/1" in shown
+    assert "click rows" in shown

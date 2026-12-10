@@ -219,6 +219,13 @@ def _hops(step: StepResult) -> dict[str, list[float]]:
     return {key: [round(ms, 1) for ms in values] for key, values in hops.items() if values}
 
 
+def _click_rung(step: StepResult) -> dict[str, dict[str, object]]:
+    """A click's ladder (fix F4): the rung that answered and each rung's ms, for `nova latency`; none otherwise."""
+    if not step.rungs:
+        return {}
+    return {"click_rung": {"answered": step.rung, **{name: round(ms, 1) for name, ms in step.rungs}}}
+
+
 def handle(
     command: Command,
     catalog: Catalog,
@@ -294,7 +301,7 @@ def handle(
         "exec_ms": round(sum(s.ms for s in result.steps), 1) if result else None,
         "total_ms": round((done - origin) * 1000, 1),
         "steps": [{"action": s.action, "ok": s.ok, "ms": round(s.ms, 1), "method": s.method, "detail": s.detail,
-                   **_hops(s)} for s in (result.steps if result else ())],
+                   **_hops(s), **_click_rung(s)} for s in (result.steps if result else ())],
     }
     if trace is not None:
         trace.write(**record)

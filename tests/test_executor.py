@@ -407,3 +407,58 @@ def test_rewrite_failure_is_said():
 def test_rewrite_without_rewrite_hands():
     result, _, _ = run(act(step("rewrite", instruction="shorter")))
     assert not result.ok and "rewrite" in result.detail
+
+
+# --- fix F4: a click's ladder rides on its step result (trace ``click_rung``) -----------------------------------------
+
+from nova.actions.ladder import Rungs
+
+
+class LadderHands(FakeHands):
+    """Resolves ``ui_click`` like the real hands: a ladder each time, a question first when the model was unsure."""
+
+    def __init__(self, unsure=False, fail=None):
+        super().__init__(fail=fail)
+        self._unsure, self._rungs, self.resolved = unsure, None, 0
+
+    def take_rungs(self):
+        rungs, self._rungs = self._rungs, None
+        return rungs
+
+    def resolve(self, s, ctx):
+        if s.action != "ui_click":
+            return s
+        self.resolved += 1
+        if s.get("element"):  # the option he chose: the page rung settles it
+            self._rungs = Rungs("page", (("page", 3.0),))
+            return s
+        if self._unsure:
+            self._rungs = Rungs("model", (("page", 3.0), ("chrome_ui", 40.0), ("model", 600.0)))
+            return Pick("Click “Lofi beats”?", ("Lofi beats",), (step("ui_click", name="x", element="0:2"),))
+        if s.get("name") == "nowhere":
+            self._rungs = Rungs("", (("page", 3.0),))
+            raise ActionError("Nova's Chrome extension isn't connected")
+        self._rungs = Rungs("page", (("page", 3.0),))
+        return s
+
+
+def test_each_click_carries_its_rungs_and_other_steps_none():
+    hands = LadderHands()
+    result = Executor(hands, FakeAsker()).run(act(step("ui_click", name="rain"), step("volume", op="up")), ctx=None)
+    click, volume = result.steps
+    assert (click.rung, click.rungs) == ("page", (("page", 3.0),))
+    assert (volume.rung, volume.rungs) == ("", ())
+
+
+def test_the_first_ladder_counts_when_a_question_came_between():
+    hands = LadderHands(unsure=True)
+    result = Executor(hands, FakeAsker(choose=0)).run(act(step("ui_click", name="the chill one")), ctx=None)
+    (click,) = result.steps
+    assert click.rung == "model" and [name for name, _ in click.rungs] == ["page", "chrome_ui", "model"]
+    assert hands.resolved == 2
+
+
+def test_a_click_that_failed_still_carries_its_rungs():
+    result = Executor(LadderHands(), FakeAsker()).run(act(step("ui_click", name="nowhere")), ctx=None)
+    (click,) = result.steps
+    assert not click.ok and (click.rung, click.rungs) == ("", (("page", 3.0),))
