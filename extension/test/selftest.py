@@ -4,8 +4,9 @@ command's result and the page-map / click latencies.
 
     uv run python extension/test/selftest.py [--llm] [--chrome PATH] [--keep]
 
-Needs: Chrome for Testing (Playwright's, found automatically), the tray app not running (it holds the pipe) and his
-Chrome closed (its extension would connect to the test's pipe and take commands meant for the test).
+Needs: Chrome for Testing (Playwright's, found automatically) and the tray app not running (it holds the model and
+writes the same traces). The test serves its own throwaway pipe, named only to Chrome for Testing's host through
+NOVA_BRIDGE_FILE: his Chrome's extension can't reach it, so his Chrome stays open and untouched.
 Registers the native host for Chrome for Testing while it runs and removes it after. Serves the test files and the
 fake Canvas on 127.0.0.1 (a random port) for the run only.
 """
@@ -16,6 +17,7 @@ import argparse
 import functools
 import http.server
 import json
+import os
 import shutil
 import statistics
 import subprocess
@@ -139,24 +141,24 @@ def main() -> int:
     if cft is None or not cft.is_file():
         print("Chrome for Testing not found (pass --chrome PATH)")
         return 2
-    others = sorted({w.exe for w in native.app_windows() if w.exe.lower().endswith("\\chrome.exe")
-                     and w.exe.lower() != str(cft.resolve()).lower()})
-    if others:  # its Nova extension would connect to this test's bridge, and the test would drive his tabs
-        print(f"Close Chrome first ({others[0]}): its Nova extension would take this test's commands.")
-        return 2
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
-    bridge = Bridge(BridgeInfo.ensure(paths.CHROME_BRIDGE))
+    profile = Path(tempfile.mkdtemp(prefix="nova-selftest-"))
+    # A pipe of its own, named only to CfT's host: on the tray app's pipe his Chrome's extension connects too, the
+    # bridge sends to whichever Chrome has focus, and a run opened the test page in his Chrome.
+    bridge_file = profile / "bridge.json"
+    bridge = Bridge(BridgeInfo.ensure(bridge_file))
     if not bridge.start():
-        print("The pipe is taken — quit the tray app first.", bridge.error)
+        print("The test's pipe didn't open.", bridge.error)
+        shutil.rmtree(profile, ignore_errors=True)
         return 2
     had_key = install._registered("testing") is not None
     install.install(("testing",))
-    profile = Path(tempfile.mkdtemp(prefix="nova-selftest-"))
     chrome = subprocess.Popen([str(cft), f"--user-data-dir={profile}", f"--load-extension={ROOT / 'extension'}",
                                "--disable-features=DisableLoadExtensionCommandLineSwitch", "--no-first-run",
-                               "--no-default-browser-check", "--window-size=1100,900", f"{base}/page.html"])
+                               "--no-default-browser-check", "--window-size=1100,900", f"{base}/page.html"],
+                              env={**os.environ, "NOVA_BRIDGE_FILE": str(bridge_file)})
     failures = 0
     try:
         if not bridge.wait_connected(30):
