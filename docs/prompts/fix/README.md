@@ -29,6 +29,7 @@ His choices above are in his own settings file, not in git:
 | `F2-ears.md` | Background audio decoded nonstop, prefetch on chatter, the hook dropped under load, mic surprises | A podcast plays for 10 min, then "Nova, …" works the first time; the Copilot key still types "e" |
 | `F3-sessions.md` | Holds open sessions too; chatter does nothing and asks nothing; dictation inside a session; the 07b context mix | A 2-minute session with chatter in the middle |
 | `F4-clicks.md` | "forty hours" vs "40 hours"; the slow UI Automation detour in Chrome | Clicks in Chrome land in ≤ 1.5 s |
+| `F4b-one-command.md` | Sessions off, his call after F4: the island stayed up and showed everything said in the room | 5 min of music and talk with no words on the island; "Nova, open Notepad and type hi" is one command; a run of commands needs the name once |
 | `F5-gate.md` | Stages merged without their live demo | 30-min soak + live script + docs + a stable tag |
 | `F6-eyes.md` | Things on screen with no name to click | "click the shuffle button", "where's the settings gear?" |
 

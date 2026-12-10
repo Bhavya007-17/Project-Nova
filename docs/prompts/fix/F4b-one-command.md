@@ -1,6 +1,6 @@
 # Fix F4b: one command at a time (sessions off)
 
-Design agreed with Bhavya on 2026-12-10, before the F5 gate. Status: **design, waiting for his OK.**
+Design agreed with Bhavya on 2026-12-10, before the F5 gate. Status: **approved by him on 2026-12-10; built on `fix/f4b-one-command`.**
 
 ## Why
 A talk session keeps the island on screen and shows a live transcript of everything said in the room between

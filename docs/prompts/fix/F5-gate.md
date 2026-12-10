@@ -31,12 +31,12 @@ Why this stage exists:
      - RSS growth ≤ 50 MB;
      - decode-s per minute at F2's level;
      - 0 actions without a trigger (from the traces).
-3. **The live script (~12 min, Bhavya).** Mostly "Nova, …"; lines 1, 4, 9, 11 and 14 use a key hold instead (a hold opens a session since F3). Pass/fail per line and latency from the traces, compared with the budgets. No transcripts in the report.
+3. **The live script (~12 min, Bhavya).** Each line is one command (fix F4b: no sessions). Lines 2, 10 and 13 have no name: each comes within 8 s of the line before it (the follow-up window). Lines 4, 11 and 14 use a key hold, line 6 a tap; the rest start with "Nova, …". Between lines the island shows nothing. Pass/fail per line and latency from the traces, compared with the budgets. No transcripts in the report.
    - **Core:**
      1. open Chrome
      2. open YouTube
      3. search YouTube for lofi hip hop
-     4. click on the first video
+     4. click on <a few words of a video's title> ("first video" moved to F6)
      5. pause, then play
      6. volume down
      7. new tab
@@ -65,7 +65,7 @@ Why this stage exists:
    - AGENTS.md: status rows for 07c–07e (this script's results) and one row for the fix track (F1–F5).
    - SPEC:
      - §7.4 and §15: the brain from Ollama's files on disk, warm while plugged in, the VRAM watch that moves the model (F1, F1b);
-     - §4 and §5: check what F2 and F3 wrote (a named mic stays pinned, Copilot is optional, always-listening is off by default, every trigger opens a session, a talk shows the usual faces);
+     - §4 and §5: check what F2 and F3 wrote (a named mic stays pinned, Copilot is optional, always-listening is off by default, every trigger gives one command and talks are off (F4b));
      - §16: points at the YAML;
      - §17: his settings in `config/settings.local.yaml` (F1b).
    - README: the numbers, and how Nova starts (at login, or `.venv\Scripts\novaw.exe`).
