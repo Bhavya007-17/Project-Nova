@@ -22,8 +22,9 @@ think about: nothing to start, nothing to close.
      volume, scroll, tabs); typing, clicking and closing out of nowhere still need the name;
    - nothing shows until the gate accepts it (the island shows partials only while Listening or Dictating), then the
      island shows what it heard and acts. Always-listening keeps its 1-px glow (SPEC §6).
-4. **Other apps go down while Nova listens for his command** (Listening after the name, a hold or a tap) and come back
-   when it stops listening. This replaces "while a talk session listens" (F4).
+4. **Other apps keep their volume.** On the laptop's own speakers Nova hears him over music (F4 demo 3); only external
+   speakers drowned him (GOTCHAS), and he uses the laptop speakers. The F4 turn-down ran only when a talk opened, so
+   with talks off it never runs: nothing to build.
 5. **Nothing opens a talk session.** Not the name, not the key, not a phrase.
 
 ## Non-goals
@@ -32,6 +33,7 @@ think about: nothing to start, nothing to close.
 - The model judging every sentence for commands without the name (his option B, rejected: the GPU model busy on every
   sentence in the room, fans and battery, VRAM next to Fusion, more wrong actions on talk and podcasts).
 - Detecting a run of commands and turning it into a session. A "start a session" phrase.
+- Turning other apps down at any point (his call: the laptop speakers don't reach the mic).
 - Changing always-listening's safe list, the speakers rule, or the shipped default (always-listening ships off, F2).
 
 ## Anti-goals (a failure even if it works)
@@ -58,17 +60,15 @@ think about: nothing to start, nothing to close.
   <command>", the wake session's command; `_open_talk` on a tap) don't, unless the machine is built with talks on.
   A tap goes back to Listening for one command with `TAP_WAIT_S`. With no talk open, a finished command sets
   `follow_up_until` (the existing path for `talk_command` false). The talk code paths stay as they are.
-- **Turning down (`nova/triggers.py`).** Turn down when the machine enters Listening with a name or key session,
-  turn back when it leaves Listening for anything but Thinking on that command, and when the command ends. The
-  `TalkEvent` hook stays for the dormant talk path.
 - **His settings.** `triggers.always_listening: true` in his `config/settings.local.yaml` (the tray's "Always
   listening" item writes it). The shipped `settings.yaml` stays off.
 - **Latency.** Commands go back to the `tier 0` / `tier 1 GPU` rows and their budgets (500 / 1200 ms).
-- **Docs.** SPEC §5 (sessions off: one command per name or key, the follow-up window, always-listening), §6 (the
+- **Docs.** SPEC §5 (sessions off: one command per name or key, the follow-up window, always-listening; the
+  turn-down goes dormant with talks), §6 (the
   island), §16 if a row changes; README (Try it, the key); AGENTS (status row); GOTCHAS (why sessions are off);
   `F5-gate.md`'s live script lines that assume sessions, rewritten for one-command mode.
 - **Tests first:** the state machine for each path (name + command, name alone, hold, tap, follow-up chain, a
-  no-name safe command, a no-name type outside the window), the turn-down on Listening, and the island view showing
+  no-name safe command, a no-name type outside the window), no turn-down on any of them, and the island view showing
   nothing for an always-listening final until it is accepted.
 
 ## Left to the builder
