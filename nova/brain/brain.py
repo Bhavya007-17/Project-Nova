@@ -329,7 +329,7 @@ class Brain:
         self._hands = WindowsHands(catalogs.current, nova=NovaControls(self._dictation, self._listening), chrome=chrome,
                                    publish=bus.publish)
         self._executor = Executor(self._hands, IslandAsker(bus, self._answers), progress=self._progress)
-        client = connect(settings().ollama.url, lambda: settings().llm.runtime)
+        client = connect(settings().ollama.url, lambda: settings().llm.runtime, vision=lambda: settings().llm.vision)
         self._governor = Governor(client, lambda: settings().llm)
         # One brain status (fix F1): offline, Tier 1 answers at once with a note; the tray and the island say why.
         self.status = for_settings(settings, bus.publish)

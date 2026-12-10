@@ -32,6 +32,7 @@ IDLE_S = 60.0  # the GPU model counts as idle this long after Nova last chose or
 # free (2026-11-11, Fusion open): the "GPU" model ran on the CPU at 11-14 tokens/s. ``decide`` already checked room.
 ALL_LAYERS = 99
 _OVERHEAD_GB = 0.4  # KV cache (num_ctx 4096) + compute buffers on top of the weights
+PROJECTOR_VRAM = 1.35  # the vision projector on the GPU per byte of its file: 645 MB file -> +870 MiB (fix F6 probe)
 
 
 @dataclass(frozen=True)
@@ -111,6 +112,7 @@ class Governor:
         self._fresh_at = -1e9  # when the current choice was made or last used
         self._active_at = -1e9  # when a request last chose or used the model (``forget`` leaves it)
         self._sizes: dict[str, int] = {}
+        self._projectors: dict[str, int] = {}  # model -> its projector's bytes (0 = none)
         self._measured: dict[str, float] = {}
 
     @property
@@ -128,20 +130,22 @@ class Governor:
 
     def need_gb(self, model: str) -> float:
         """What ``model`` takes on the GPU: as Ollama measured it once loaded, else its file + KV and buffers. The
-        file is the store's model layer (no projector, no HTTP), else Ollama's list."""
+        file is the store's model layer (no HTTP), else Ollama's list; with ``llm.vision`` on, its projector too."""
         if model in self._measured:
             return self._measured[model]
         if model not in self._sizes:
             local = self._resolve(model)
             if local is not None:
                 self._sizes[model] = local.size
+                self._projectors[model] = local.projector_size if local.projector else 0
         if model not in self._sizes:
             try:
                 self._sizes.update(self._client.models())
             except Exception:  # noqa: BLE001 - unknown size: assume a ~4B model
                 pass
         size = self._sizes.get(model)
-        return round(size / GB * 1.1 + _OVERHEAD_GB, 2) if size else 4.0
+        eyes = self._projectors.get(model, 0) * PROJECTOR_VRAM if self._settings().vision else 0.0
+        return round((size * 1.1 + eyes) / GB + _OVERHEAD_GB, 2) if size else 4.0
 
     def _resident(self, model: str) -> bool:
         try:

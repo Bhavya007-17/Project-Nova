@@ -112,7 +112,7 @@ def brain_parts(catalogs: CatalogStore, *, warming: Callable[[], None] = lambda:
     config = settings_store()
     config.load()
     runtime = _one_shot(config) if one_shot else (lambda: config.settings.llm.runtime)
-    client = connect(config.settings.ollama.url, runtime)
+    client = connect(config.settings.ollama.url, runtime, vision=lambda: config.settings.llm.vision)
     governor = Governor(client, lambda: config.settings.llm)
     status = Status(lambda: on_disk(config.settings.llm), runtime, lambda: ollama_answers(config.settings.ollama.url))
     status.check()  # before the request, as the tray app's watch does: offline, Tier 1 then answers at once
@@ -173,10 +173,12 @@ def main(text: str, *, dry: bool = False, chrome_wait: float = 0.0) -> int:
     config.load()
     vocab = VocabFile(paths.VOCAB)
     cleaner = Cleaner(_tier1.governor, lambda: llm_now(config.settings.llm), lambda: vocab.current().terms,
-                      client=lambda: connect(config.settings.ollama.url, _one_shot(config)),
+                      client=lambda: connect(config.settings.ollama.url, _one_shot(config),
+                                                     vision=lambda: config.settings.llm.vision),
                       enabled=lambda: config.settings.dictation.cleanup, loader=_tier1.loader, status=_tier1.status)
     rewriter = Rewriter(_tier1.governor, lambda: llm_now(config.settings.llm),  # selected text rewritten (07e)
-                        client=lambda: connect(config.settings.ollama.url, _one_shot(config)),
+                        client=lambda: connect(config.settings.ollama.url, _one_shot(config),
+                                                     vision=lambda: config.settings.llm.vision),
                         loader=_tier1.loader, status=_tier1.status)
     history = History(paths.DICTATION_HISTORY)
     dictation = Dictation(None, cleaner, Target(store.current, chrome.chrome if chrome is not None else None),

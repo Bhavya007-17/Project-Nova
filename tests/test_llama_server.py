@@ -19,6 +19,7 @@ from nova.brain.llama_server import (
     LlamaServer,
     Serving,
     completion_body,
+    image_flags,
     connect,
     keep_alive_s,
     load_flags,
@@ -361,6 +362,8 @@ class _Both(BaseHTTPRequestHandler):
         type(self).seen.append((self.path, {}))
         if self.path == "/api/ps":
             self._send(200, {"models": [{"name": name, "size": 5, "size_vram": 5} for name in type(self).ps]})
+        elif self.path == "/props":
+            self._send(200, {"media_marker": "<__media_x7__>", "modalities": {"vision": True}})
         else:
             self._send(200, {"status": "ok"})
 
@@ -369,6 +372,9 @@ class _Both(BaseHTTPRequestHandler):
         type(self).seen.append((self.path, body))
         if self.path == "/api/show":
             self._send(200, {"modelfile": MODELFILE, "details": {"family": "qwen35"}})
+        elif self.path == "/completion" and isinstance(body["prompt"], dict):
+            self._send(200, {"content": '{"point_2d": [500, 250]}',
+                             "timings": {"prompt_n": 984, "prompt_ms": 540.0, "predicted_n": 17, "predicted_ms": 90.0}})
         elif self.path == "/completion":
             self._send(200, {"content": '{"via": "llama-server"}',
                              "timings": {"prompt_n": 50, "prompt_ms": 30.0, "predicted_n": 5, "predicted_ms": 60.0}})
@@ -398,14 +404,24 @@ class FakeServer:
         self.ensured: list[tuple] = []
         self.stopped: list[str | None] = []
         self.kept: list[float | None] = []
+        self.projectors: list[str | None] = []
+        self.markers: dict[int, str] = {}
 
-    def ensure(self, model, gguf, *, size, layers, ctx, timeout, cancelled, hold=False):
+    def ensure(self, model, gguf, *, size, layers, ctx, timeout, cancelled, hold=False, projector=None,
+               projector_size=0):
         self.ensured.append((model, gguf, layers, ctx))
+        self.projectors.append(projector)
         if self.fail:
             self.usable = False
             raise LLMError(self.fail)
-        self.serving = Serving(model, gguf, layers, ctx, self.port, 3 * 1024**3, 0.0)
+        self.serving = Serving(model, gguf, layers, ctx, self.port, 3 * 1024**3, 0.0, projector)
         return self.serving
+
+    def marker(self, port):
+        return self.markers.get(port)
+
+    def keep_marker(self, port, marker):
+        self.markers[port] = marker
 
     def serves(self, model):
         return self.serving is not None and self.serving.model == model
@@ -550,8 +566,8 @@ def test_a_sibling_shares_the_server_but_not_the_abort(both):
 def test_connect_picks_the_client_for_the_setting(monkeypatch):
     monkeypatch.setattr("nova.brain.llama_server._shared", None)
     monkeypatch.setattr("nova.brain.llama_server.find_exe", lambda: None)
-    assert type(connect("http://127.0.0.1:1", lambda: "ollama")) is LlamaClient  # the setting can change while it runs
-    assert not connect("http://127.0.0.1:1").server.usable
+    assert type(connect("http://127.0.0.1:1", lambda: "ollama", vision=lambda: False)) is LlamaClient  # the setting can change while it runs
+    assert not connect("http://127.0.0.1:1", lambda: "auto", vision=lambda: False).server.usable
 
 
 def test_nova_say_uses_ollama_only_when_it_answers():
@@ -683,8 +699,9 @@ def test_every_connected_client_shares_what_went_through_ollama(both, monkeypatc
     monkeypatch.setattr("nova.brain.llama_server._shared", FakeServer(both))
     monkeypatch.setattr("nova.brain.llama_server._VIA_OLLAMA", set())
     _Both.ps = ["gemma:2b"]
-    connect(f"http://127.0.0.1:{both}").chat("gemma:2b", [{"role": "user", "content": "hi"}])
-    assert [row.name for row in connect(f"http://127.0.0.1:{both}").loaded()] == ["gemma:2b"]
+    url = f"http://127.0.0.1:{both}"
+    connect(url, lambda: "auto", vision=lambda: False).chat("gemma:2b", [{"role": "user", "content": "hi"}])
+    assert [row.name for row in connect(url, lambda: "auto", vision=lambda: False).loaded()] == ["gemma:2b"]
 
 
 def test_serves_is_the_model_running_or_starting():
@@ -831,3 +848,108 @@ def test_starts_are_normal_priority_by_default():
     rig = Rig()
     rig.ensure("qwen:2b", layers=0)
     assert rig.priorities == []
+
+
+# --- vision (fix F6) --------------------------------------------------------------------------------------------------
+
+HELP_VISION = """\
+--mmproj FILE                           path to a multimodal projector file. see tools/mtmd/README.md
+--image-min-tokens N                    minimum number of tokens each image can take, only used by vision
+--image-max-tokens N                    maximum number of tokens each image can take, only used by vision
+"""
+
+
+def test_the_projector_goes_on_the_command_line_with_the_image_cap_its_build_offers():
+    flags = image_flags(HELP_VISION)
+    assert flags == ("--image-max-tokens", str(llama_server.IMAGE_MAX_TOKENS))
+    assert image_flags(HELP_LOAD_MODE) == ()  # an older build: the projector alone
+    joined = " ".join(server_args(EXE, GGUF, port=5001, flags=("-fit", "off"), projector="C:/blobs/sha256-ppp",
+                                  image=flags))
+    assert f"--mmproj C:/blobs/sha256-ppp --image-max-tokens {llama_server.IMAGE_MAX_TOKENS}" in joined
+    assert "--mmproj" not in " ".join(server_args(EXE, GGUF, port=5001, image=flags))  # no projector, no cap
+
+
+def test_a_projector_is_part_of_what_the_child_serves_and_of_its_vram():
+    rig = Rig()
+    plain = rig.ensure()
+    with_eyes = rig.server.ensure("qwen:4b", GGUF, size=3 * 1024**3, layers=99, ctx=4096, timeout=60.0,
+                                  projector="C:/blobs/sha256-ppp", projector_size=1024**3)
+    assert len(rig.spawned) == 2 and "--mmproj" in rig.spawned[1] and "--mmproj" not in rig.spawned[0]
+    assert with_eyes.projector == "C:/blobs/sha256-ppp" and plain.projector is None
+    vram = rig.server.rows()[0].vram
+    assert vram >= (3 * 1.1 + 1.3) * 1024**3  # the projector and its buffers count
+
+
+def test_the_media_marker_is_kept_for_the_child_that_said_it():
+    rig = Rig()
+    port = rig.ensure().port
+    assert rig.server.marker(port) is None
+    rig.server.keep_marker(port, "<__media_a__>")
+    assert rig.server.marker(port) == "<__media_a__>"
+    rig.server.keep_marker(port + 1, "<__media_b__>")  # an old child's answer
+    assert rig.server.marker(port + 1) is None
+    rig.server.stop()
+    assert rig.server.marker(port) is None  # a new child picks a new marker
+
+
+def _store_with_projector(tmp_path, monkeypatch):
+    put_model(tmp_path, "qwen:4b", config=QWEN35, layers=[("projector", b"vision"), ("model", b"weights")])
+    monkeypatch.setenv("OLLAMA_MODELS", str(tmp_path))
+
+
+def test_with_vision_on_the_gpu_model_starts_with_its_projector_and_the_cpu_one_never(both, tmp_path, monkeypatch):
+    _store_with_projector(tmp_path, monkeypatch)
+    server = FakeServer(both)
+    client = LlamaClient(f"http://127.0.0.1:{both}", server, background=lambda job: None, vision=lambda: True)
+    client.generate("qwen:4b", "P", options={"num_gpu": 99})
+    client.generate("qwen:4b", "P", options={"num_gpu": 0})
+    assert Path(server.projectors[0]).read_bytes() == b"vision" and server.projectors[1] is None
+    off = LlamaClient(f"http://127.0.0.1:{both}", FakeServer(both), background=lambda job: None)
+    off.generate("qwen:4b", "P", options={"num_gpu": 99})
+    assert off.server.projectors == [None]  # vision off: the planner alone, as before
+
+
+def test_look_sends_the_picture_with_the_servers_marker_and_the_one_point_schema(both, tmp_path, monkeypatch):
+    _store_with_projector(tmp_path, monkeypatch)
+    server = FakeServer(both)
+    client = LlamaClient(f"http://127.0.0.1:{both}", server, background=lambda job: None, vision=lambda: True)
+    reply = client.look("qwen:4b", "the shuffle button", b"PNG", options={"num_gpu": 99}, keep_alive="5m")
+    assert reply.text == '{"point_2d": [500, 250]}' and reply.prompt_tokens == 984
+    sent = next(body for path, body in _Both.seen if path == "/completion")
+    assert sent["prompt"]["multimodal_data"] == ["UE5H"]  # base64 of b"PNG"
+    assert "<__media_x7__>" in sent["prompt"]["prompt_string"] and "the shuffle button" in sent["prompt"]["prompt_string"]
+    assert sent["json_schema"]["required"] == ["point_2d"] and sent["n_predict"] <= 32
+    client.look("qwen:4b", "the bell", b"PNG", options={"num_gpu": 99})
+    assert _paths().count("/props") == 1  # once per child
+    assert server.kept == [300.0, 600.0]
+
+
+@pytest.mark.parametrize("vision, options, why", [
+    (False, {"num_gpu": 99}, "off"),
+    (True, {"num_gpu": 0}, "GPU"),
+])
+def test_look_says_why_it_cannot(both, tmp_path, monkeypatch, vision, options, why):
+    _store_with_projector(tmp_path, monkeypatch)
+    client = LlamaClient(f"http://127.0.0.1:{both}", FakeServer(both), background=lambda job: None,
+                         vision=lambda: vision)
+    with pytest.raises(LLMError, match=why):
+        client.look("qwen:4b", "the bell", b"PNG", options=options)
+    assert "/completion" not in _paths()
+
+
+def test_look_needs_a_model_with_a_projector(both, tmp_path, monkeypatch):
+    put_model(tmp_path, "qwen:4b", config=QWEN35, layers=[("model", b"weights")])
+    monkeypatch.setenv("OLLAMA_MODELS", str(tmp_path))
+    client = LlamaClient(f"http://127.0.0.1:{both}", FakeServer(both), background=lambda job: None,
+                         vision=lambda: True)
+    with pytest.raises(LLMError, match="projector"):
+        client.look("qwen:4b", "the bell", b"PNG", options={"num_gpu": 99})
+
+
+def test_look_never_falls_back_to_ollama(both, tmp_path, monkeypatch):
+    _store_with_projector(tmp_path, monkeypatch)
+    client = LlamaClient(f"http://127.0.0.1:{both}", FakeServer(both, usable=False), background=lambda job: None,
+                         vision=lambda: True)
+    with pytest.raises(LLMError, match="llama-server"):
+        client.look("qwen:4b", "the bell", b"PNG", options={"num_gpu": 99})
+    assert _ollama_generates() == []

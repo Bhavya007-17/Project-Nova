@@ -37,7 +37,7 @@ class Local:
 
     name: str
     model: str  # the GGUF llama-server opens
-    projector: str | None  # the vision projector (Nova never loads it)
+    projector: str | None  # the vision projector (loaded with the GPU model when llm.vision is on, fix F6)
     size: int  # bytes of the model layer: what goes on the GPU, without the projector
     family: str  # = /api/show details.family
     file_type: str  # quantization, e.g. Q4_K_M
@@ -45,6 +45,7 @@ class Local:
     parser: str = ""
     thinking: bool = False  # = "thinking" in /api/show capabilities
     params: Mapping[str, Any] = field(default_factory=dict)
+    projector_size: int = 0  # bytes of the projector (0 = none)
 
 
 def models_dir() -> Path:
@@ -106,10 +107,12 @@ def resolve(name: str, *, root: Path | None = None) -> Local | None:  # noqa: PL
     params = _json(_blob(base, first.get("params", {}).get("digest")))
     parser = str(config.get("parser") or "")
     size = first["model"].get("size")
+    has_projector = projector is not None and projector.is_file()
+    projector_size = first["projector"].get("size") if has_projector else 0
     return Local(
         name=name,
         model=str(model),
-        projector=str(projector) if projector is not None and projector.is_file() else None,
+        projector=str(projector) if has_projector else None,
         size=size if isinstance(size, int) and size > 0 else model.stat().st_size,
         family=str(config.get("model_family") or ""),
         file_type=str(config.get("file_type") or ""),
@@ -117,6 +120,8 @@ def resolve(name: str, *, root: Path | None = None) -> Local | None:  # noqa: PL
         parser=parser,
         thinking=parser in THINKING_PARSERS or ".Think" in template,
         params=params if isinstance(params, Mapping) else {},
+        projector_size=projector_size if isinstance(projector_size, int) and projector_size > 0
+        else (projector.stat().st_size if has_projector and projector is not None else 0),
     )
 
 

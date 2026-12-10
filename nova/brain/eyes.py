@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import re
+import zlib
 from collections.abc import Sequence
 from typing import Any
 
@@ -106,23 +107,27 @@ def rgb_of(bgra: bytes, width: int, height: int) -> np.ndarray:
     return np.frombuffer(bgra, dtype=np.uint8).reshape(height, width, 4)[:, :, 2::-1]
 
 
+def _axis(n_in: int, n_out: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Bilinear sampling along one axis: the two source indexes of each output pixel and the weight of the second."""
+    pos = np.clip((np.arange(n_out) + 0.5) * (n_in / n_out) - 0.5, 0, n_in - 1)
+    low = np.floor(pos).astype(np.intp)
+    return low, np.minimum(low + 1, n_in - 1), (pos - low).astype(np.float32)
+
+
 def resize(rgb: np.ndarray, long_side: int = LONG_SIDE) -> np.ndarray:
     """Bilinear shrink to ``size_for`` (the picture as it was probed); a picture already small enough is returned
-    as it is."""
+    as it is. Rows first, then columns, in float32: ~40 ms for a 1936 px window (both at once: ~250 ms)."""
     height, width = rgb.shape[:2]
     new_w, new_h = size_for(width, height, long_side)
     if (new_w, new_h) == (width, height):
         return rgb
-    sy, sx = height / new_h, width / new_w
-    ys = np.clip((np.arange(new_h) + 0.5) * sy - 0.5, 0, height - 1)
-    xs = np.clip((np.arange(new_w) + 0.5) * sx - 0.5, 0, width - 1)
-    y0, x0 = np.floor(ys).astype(np.intp), np.floor(xs).astype(np.intp)
-    y1, x1 = np.minimum(y0 + 1, height - 1), np.minimum(x0 + 1, width - 1)
-    wy, wx = (ys - y0)[:, None, None], (xs - x0)[None, :, None]
-    image = rgb.astype(np.float32)
-    top = image[y0][:, x0] * (1 - wx) + image[y0][:, x1] * wx
-    bottom = image[y1][:, x0] * (1 - wx) + image[y1][:, x1] * wx
-    return np.ascontiguousarray((top * (1 - wy) + bottom * wy).round().astype(np.uint8))
+    y0, y1, wy = _axis(height, new_h)
+    x0, x1, wx = _axis(width, new_w)
+    rows = rgb[y0].astype(np.float32)
+    rows += (rgb[y1] - rows) * wy[:, None, None]
+    out = rows[:, x0]
+    out += (rows[:, x1] - out) * wx[None, :, None]
+    return np.rint(out, out=out).astype(np.uint8)
 
 
 def png(rgb: np.ndarray) -> bytes:
@@ -131,6 +136,28 @@ def png(rgb: np.ndarray) -> bytes:
 
     height, width = rgb.shape[:2]
     return mss.tools.to_png(np.ascontiguousarray(rgb).tobytes(), (width, height), level=1)
+
+
+def unpng(data: bytes) -> np.ndarray:
+    """A PNG that ``png`` wrote (8-bit RGB, unfiltered rows) as an H x W x 3 array: ``nova bench-vision`` reads
+    ``nova record-screens``' pictures back. ValueError for any other PNG."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("not a PNG")
+    pos, width, height, idat = 8, 0, 0, []
+    while pos + 8 <= len(data):
+        size, kind = int.from_bytes(data[pos:pos + 4], "big"), data[pos + 4:pos + 8]
+        chunk = data[pos + 8:pos + 8 + size]
+        if kind == b"IHDR":
+            width, height = int.from_bytes(chunk[:4], "big"), int.from_bytes(chunk[4:8], "big")
+            if chunk[8:13] != bytes([8, 2, 0, 0, 0]):
+                raise ValueError("not an 8-bit RGB PNG without interlace")
+        elif kind == b"IDAT":
+            idat.append(chunk)
+        pos += 12 + size
+    rows = np.frombuffer(zlib.decompress(b"".join(idat)), dtype=np.uint8).reshape(height, width * 3 + 1)
+    if rows[:, 0].any():
+        raise ValueError("filtered PNG rows")
+    return rows[:, 1:].reshape(height, width, 3)
 
 
 def hit(point: tuple[int, int], box: Sequence[int] | None, click: tuple[int, int], scale: float,

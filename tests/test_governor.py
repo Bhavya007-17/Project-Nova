@@ -275,3 +275,12 @@ def test_no_room_for_a_gpu_model_that_isnt_pulled():
     assert g.choose().model == "small:2b"
     vram[0] = 6.0
     assert not g.gpu_room()
+
+
+def test_need_counts_the_vision_projector_only_with_vision_on():
+    from nova.brain.store import Local
+
+    local = Local("big:4b", "m.gguf", "p.gguf", int(2.5 * GB), "qwen35", "Q4_K_M", projector_size=int(0.6 * GB))
+    on, off = (Governor(FakeClient(), lambda v=v: Llm(gpu_model="big:4b", cpu_model="small:2b", vision=v),
+                        vram=lambda: 6.0, clock=lambda: 0.0, resolve=lambda name: local) for v in (True, False))
+    assert round(on.need_gb("big:4b") - off.need_gb("big:4b"), 2) == round(0.6 * 1.35, 2)

@@ -91,9 +91,16 @@ def test_rgb_of_bgra():
     assert eyes.rgb_of(bgra, 2, 1).tolist() == [[[3, 2, 1], [6, 5, 4]]]
 
 
-def test_png_is_a_png():
-    data = eyes.png(np.zeros((4, 6, 3), dtype=np.uint8))
+def test_png_is_a_png_and_reads_back():
+    rgb = np.random.default_rng(1).integers(0, 256, (4, 6, 3), dtype=np.uint8)
+    data = eyes.png(rgb)
     assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    assert np.array_equal(eyes.unpng(data), rgb)
+
+
+def test_unpng_refuses_other_files():
+    with pytest.raises(ValueError):
+        eyes.unpng(b"GIF89a")
 
 
 @pytest.mark.parametrize("point, box, click, scale, hit", [

@@ -16,6 +16,7 @@ How:
 from __future__ import annotations
 
 import atexit
+import base64
 import contextlib
 import ctypes
 import functools
@@ -35,8 +36,8 @@ from pathlib import Path
 from typing import Any
 
 from .. import paths
-from ..governor import ALL_LAYERS, GB
-from . import store
+from ..governor import ALL_LAYERS, GB, PROJECTOR_VRAM
+from . import eyes, store
 from .llm import CONNECT_S, DEFAULT_URL, NUM_CTX, SAMPLING, LLMCancelled, LLMError, Loaded, Ollama, Reply
 
 _log = logging.getLogger(__name__)
@@ -48,6 +49,9 @@ DEFAULT_KEEP_ALIVE_S = 600.0
 _POLL_S = 0.1
 _OVERHEAD = 0.4 * GB  # KV cache + compute buffers on top of the weights (as the governor estimates)
 _SAMPLING_KEYS = (*SAMPLING, "top_p", "min_p", "seed")
+IMAGE_MAX_TOKENS = 1600  # a picture never takes more (1280 px wide: ~1,000 tokens; 1536: ~1,360)
+LOOK_TOKENS = 24  # {"point_2d": [x, y]} is ~17 tokens
+MEDIA_MARKER = "<__media__>"  # what builds without a random marker in /props take
 
 
 # --- pure parts ------------------------------------------------------------------------------------------------------
@@ -75,12 +79,14 @@ def gguf_path(modelfile: str) -> str | None:
 
 
 def server_args(exe: Path, gguf: str, *, port: int, ctx: int = NUM_CTX, layers: int = ALL_LAYERS,
-                flags: Sequence[str] = ()) -> list[str]:
-    """One slot, loopback only, no web UI, no network, no vision projector. Nova renders the chat template itself.
-    ``flags``: the load flags this build takes (``server_flags``)."""
+                flags: Sequence[str] = (), projector: str | None = None, image: Sequence[str] = ()) -> list[str]:
+    """One slot, loopback only, no web UI, no network. Nova renders the chat template itself. ``flags``: the load
+    flags this build takes (``server_flags``). ``projector``: the model's vision projector (fix F6), with the
+    picture cap this build takes (``image``)."""
+    eyes_args = ["--mmproj", projector, *image] if projector else []
     return [str(exe), "-m", gguf, "--host", "127.0.0.1", "--port", str(port), "--no-webui", "--offline",
             "-c", str(ctx), "-np", "1", "-ngl", str(layers), "-fa", "auto", "--no-jinja", "--chat-template", "chatml",
-            *flags]
+            *eyes_args, *flags]
 
 
 def _offers(help_text: str, flag: str) -> bool:
@@ -105,28 +111,43 @@ def load_flags(help_text: str) -> tuple[str, ...]:
 HELP_TIMEOUT_S = 5.0
 
 
+def image_flags(help_text: str) -> tuple[str, ...]:
+    """The picture cap, when this build has it (a projector without it still works: Nova sends small pictures)."""
+    return ("--image-max-tokens", str(IMAGE_MAX_TOKENS)) if _offers(help_text, "--image-max-tokens") else ()
+
+
 def server_flags(exe: Path) -> tuple[str, ...]:
     """``load_flags`` for this llama-server, from its ``--help`` (~80 ms), asked once per build: an Ollama update
     replaces the file, so a new size or time asks again."""
+    return _help_flags(exe)[0]
+
+
+def vision_flags(exe: Path) -> tuple[str, ...]:
+    """``image_flags`` for this llama-server (the same ``--help``, asked once)."""
+    return _help_flags(exe)[1]
+
+
+def _help_flags(exe: Path) -> tuple[tuple[str, ...], tuple[str, ...]]:
     try:
         stat = exe.stat()
     except OSError:
-        return ()
+        return (), ()
     return _flags_of(str(exe), stat.st_mtime_ns, stat.st_size)
 
 
 @functools.lru_cache(maxsize=4)
-def _flags_of(exe: str, _mtime_ns: int, _size: int) -> tuple[str, ...]:
+def _flags_of(exe: str, _mtime_ns: int, _size: int) -> tuple[tuple[str, ...], tuple[str, ...]]:
     try:
         out = subprocess.run([exe, "--help"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                              encoding="utf-8", errors="replace", timeout=HELP_TIMEOUT_S,
                              creationflags=subprocess.CREATE_NO_WINDOW)
     except (OSError, subprocess.SubprocessError) as error:
         _log.info("llama-server --help failed (%s): it starts with its own load defaults", error)
-        return ()
-    flags = load_flags(f"{out.stdout}\n{out.stderr}")
+        return (), ()
+    help_text = f"{out.stdout}\n{out.stderr}"
+    flags = load_flags(help_text)
     _log.info("llama-server load flags: %s", " ".join(flags) or "none")
-    return flags
+    return flags, image_flags(help_text)
 
 
 def server_env(lib: Path, base: Mapping[str, str] | None = None, *, gpu: bool = True) -> dict[str, str]:
@@ -197,6 +218,8 @@ class Serving:
     port: int
     size: int  # the GGUF's bytes
     started_ms: float  # how long it took to come up (0 while it is still loading)
+    projector: str | None = None  # the vision projector it loaded (fix F6)
+    projector_size: int = 0
 
 
 def _free_port() -> int:
@@ -328,6 +351,7 @@ class LlamaServer:
         self._idle_at: float | None = None  # stop when unused until then
         self._keep = DEFAULT_KEEP_ALIVE_S
         self._cancel_timer: Callable[[], None] | None = None
+        self._markers: dict[int, str] = {}  # port -> the child's media marker (random per start)
 
     # --- state ----------------------------------------------------------------------------------------------------
 
@@ -381,26 +405,28 @@ class LlamaServer:
             s = self._serving
             if s is None or not self._ready or self._proc is None or self._proc.poll() is not None:
                 return ()
-            size = int(s.size * 1.1 + _OVERHEAD)
+            size = int(s.size * 1.1 + s.projector_size * PROJECTOR_VRAM + _OVERHEAD)
             return (Loaded(s.model, size, size if s.layers > 0 else 0),)
 
     # --- start / stop -----------------------------------------------------------------------------------------------
 
     def ensure(self, model: str, gguf: str, *, size: int, layers: int, ctx: int, timeout: float,
-               cancelled: Callable[[], bool] = lambda: False, hold: bool = False) -> Serving:
+               cancelled: Callable[[], bool] = lambda: False, hold: bool = False, projector: str | None = None,
+               projector_size: int = 0) -> Serving:
         """The child serving ``model``, ready: as it runs, joined while it starts, or started now (replacing another
         model). Waits at most ``timeout`` and stops waiting when ``cancelled`` — the start itself goes on, so the
         next caller finds the model warm. Raises LLMError when it can't run. ``hold``: return with a request already
         counted (in the same step as "ready", so the idle timer can't stop the child in between); the caller then
-        runs it in ``request(held=True)``, which releases it."""
+        runs it in ``request(held=True)``, which releases it. ``projector``: start it with the model's vision
+        projector (a child without it is replaced)."""
         deadline = self._clock() + timeout
-        want = (model, gguf, layers, ctx)
+        want = (model, gguf, layers, ctx, projector)
         with self._lock:
             if self._exe is None:
                 raise LLMError(self.broken)
             s = self._serving
             alive = self._proc is not None and self._proc.poll() is None
-            same = alive and s is not None and (s.model, s.gguf, s.layers, s.ctx) == want
+            same = alive and s is not None and (s.model, s.gguf, s.layers, s.ctx, s.projector) == want
             if same and self._ready and s is not None:
                 self._raise()  # another caller while a move's warm-up reads the prefix
                 if hold:
@@ -413,14 +439,16 @@ class LlamaServer:
                 port = self._free_port()
                 try:
                     self._proc = self._spawn(server_args(self._exe, gguf, port=port, ctx=ctx, layers=layers,
-                                                         flags=server_flags(self._exe)),
+                                                         flags=server_flags(self._exe), projector=projector,
+                                                         image=vision_flags(self._exe) if projector else ()),
                                              server_env(self._exe.parent, gpu=layers > 0))
                 except OSError as error:  # broken like a child that died: auto falls back to Ollama
                     self._broken = f"llama-server couldn't start: {error}"
                     self._broken_at = self._clock()
                     _log.warning("%s", self._broken)
                     raise LLMError(self._broken) from error
-                self._serving = Serving(model, gguf, layers, ctx, port, size, 0.0)
+                self._serving = Serving(model, gguf, layers, ctx, port, size, 0.0, projector,
+                                        projector_size if projector else 0)
                 quiet, self._quiet_at = self._quiet_at, None
                 if layers == 0 and quiet is not None and self._clock() - quiet < QUIET_S:
                     self._quiet_proc = self._proc
@@ -428,7 +456,8 @@ class LlamaServer:
                 self._ready = False
                 self._started_at = self._clock()
                 self._broken = ""
-                _log.info("llama-server starting: %s, %s", model, "GPU" if layers > 0 else "CPU")
+                _log.info("llama-server starting: %s, %s%s", model, "GPU" if layers > 0 else "CPU",
+                          " with vision" if projector else "")
             else:
                 self._raise()  # someone else asks while a move loads it
             proc, serving, started = self._proc, self._serving, self._started_at
@@ -470,6 +499,7 @@ class LlamaServer:
         """Lock held: end the child (if any) and forget it."""
         proc, self._proc, self._serving, self._ready = self._proc, None, None, False
         self._quiet_proc = None
+        self._markers = {}
         if self._cancel_timer is not None:
             self._cancel_timer()
             self._cancel_timer = None
@@ -490,6 +520,17 @@ class LlamaServer:
             _log.info("llama-server stopped: %s", self._serving.model if self._serving else "")
             self._kill()
             return True
+
+    def marker(self, port: int) -> str | None:
+        """The media marker the child on ``port`` said (None = not asked yet)."""
+        with self._lock:
+            return self._markers.get(port)
+
+    def keep_marker(self, port: int, marker: str) -> None:
+        """Remember the running child's media marker (an answer from a child since replaced is dropped)."""
+        with self._lock:
+            if self._serving is not None and self._serving.port == port:
+                self._markers = {port: marker}
 
     # --- keep_alive -------------------------------------------------------------------------------------------------
 
@@ -541,6 +582,7 @@ class LlamaServer:
 _shared: LlamaServer | None = None
 _shared_lock = threading.Lock()
 _FILES: dict[str, tuple[str | None, int]] = {}  # model -> (its GGUF, bytes), as Ollama's store has it
+_PROJECTORS: dict[str, tuple[str | None, int]] = {}  # model -> (its vision projector, bytes)
 _VIA_OLLAMA: set[str] = set()  # models this process has had Ollama serve (chat templates, loads, fallbacks)
 _UNLOAD_S = 2.0  # how long the background drop waits for Ollama to answer (best effort)
 
@@ -568,14 +610,19 @@ class LlamaClient(Ollama):
 
     def __init__(self, url: str = DEFAULT_URL, server: Any = None, runtime: Callable[[], str] = lambda: "auto", *,
                  files: dict[str, tuple[str | None, int]] | None = None, via_ollama: set[str] | None = None,
-                 background: Callable[[Callable[[], None]], None] = _in_background) -> None:
+                 background: Callable[[Callable[[], None]], None] = _in_background,
+                 vision: Callable[[], bool] = lambda: False,
+                 projectors: dict[str, tuple[str | None, int]] | None = None) -> None:
         """``via_ollama``: the models Ollama has served for this client and its siblings — the only rows of
         Ollama's list that count as loaded (outside ``ollama`` mode), so a model Ollama holds for someone else
-        never passes for the child's. ``background``: runs the ask-Ollama-to-drop-its-copy job off the request."""
+        never passes for the child's. ``background``: runs the ask-Ollama-to-drop-its-copy job off the request.
+        ``vision``: ``llm.vision`` as it is now — a GPU start loads the model's projector (fix F6)."""
         super().__init__(url)
         self._server = server if server is not None else shared()
         self._runtime = runtime
+        self._vision = vision
         self._files = files if files is not None else {}
+        self._projectors = projectors if projectors is not None else {}
         self._via_ollama = via_ollama if via_ollama is not None else set()
         self._background = background
 
@@ -589,7 +636,7 @@ class LlamaClient(Ollama):
 
     def sibling(self) -> LlamaClient:
         return LlamaClient(self.url, self._server, self._runtime, files=self._files, via_ollama=self._via_ollama,
-                           background=self._background)
+                           background=self._background, vision=self._vision, projectors=self._projectors)
 
     def _file(self, model: str) -> tuple[str | None, int]:
         """The model's GGUF and its bytes: from Ollama's store on disk, else from ``show`` (fix F1: the store works
@@ -606,6 +653,15 @@ class LlamaClient(Ollama):
             except OSError:
                 gguf, size = None, 0
             known = self._files[model] = (gguf, size)
+        return known
+
+    def _projector(self, model: str) -> tuple[str | None, int]:
+        """The model's vision projector and its bytes, from Ollama's store (None: it has none, or isn't local)."""
+        known = self._projectors.get(model)
+        if known is None:
+            local = store.resolve(model)
+            known = self._projectors[model] = ((local.projector, local.projector_size)
+                                               if local is not None and local.projector else (None, 0))
         return known
 
     def _serve(self, model: str, options: Mapping[str, Any] | None, timeout: float) -> Serving | None:
@@ -631,9 +687,11 @@ class LlamaClient(Ollama):
                 raise LLMError(f"{model} has no GGUF file llama-server can open")
             if not self._server.serves(model):  # never the same model on the GPU twice
                 self._drop_from_ollama(model)
-            return self._server.ensure(model, gguf, size=size, layers=int(opts.get("num_gpu", ALL_LAYERS)),
-                                       ctx=int(opts.get("num_ctx", NUM_CTX)), timeout=timeout,
-                                       cancelled=lambda: self._aborted, hold=True)
+            layers = int(opts.get("num_gpu", ALL_LAYERS))
+            projector, projector_size = self._projector(model) if layers > 0 and self._vision() else (None, 0)
+            eyes_kw = {"projector": projector, "projector_size": projector_size} if projector else {}
+            return self._server.ensure(model, gguf, size=size, layers=layers, ctx=int(opts.get("num_ctx", NUM_CTX)),
+                                       timeout=timeout, cancelled=lambda: self._aborted, hold=True, **eyes_kw)
         except LLMCancelled:
             raise
         except LLMError as error:
@@ -667,6 +725,50 @@ class LlamaClient(Ollama):
             message = detail.get("message") if isinstance(detail, Mapping) else detail
             raise LLMError(f"llama-server: {message or f'HTTP {status}'}")
         return reply_of_completion(data, (time.perf_counter() - began) * 1000, load_ms=load_ms)
+
+    def look(self, model: str, words: str, picture: bytes, *, options: Mapping[str, Any] | None = None,
+             keep_alive: str = "10m", timeout: float = 8.0) -> Reply:
+        """One point in ``picture`` (PNG bytes) for ``words`` (fix F6): the model's answer, held to
+        ``eyes.SCHEMA`` (``eyes.parse`` reads it). The GPU model with its projector on llama-server only: never the
+        CPU (8-20 s a picture), never Ollama. Raises LLMError saying why it can't look."""
+        self._check(model)
+        if not self._vision():
+            raise LLMError("Vision is off (llm.vision in settings).")
+        if int((options or {}).get("num_gpu", ALL_LAYERS)) <= 0:
+            raise LLMError("Vision needs the GPU.")
+        if self._projector(model)[0] is None:
+            raise LLMError(f"{model} has no vision projector.")
+        began = time.perf_counter()
+        serving = self._serve(model, options, timeout)
+        if serving is None:
+            raise LLMError(f"Vision needs llama-server ({self._server.broken or 'llm.runtime is ollama'}).")
+        try:
+            with self._server.request(held=True):  # counted by ensure: released here, whatever happens
+                load_ms = (time.perf_counter() - began) * 1000
+                marker = self._server.marker(serving.port)
+                if marker is None:
+                    marker = self._marker(serving.port, timeout)
+                    self._server.keep_marker(serving.port, marker)
+                body = completion_body("", schema=eyes.SCHEMA, options=options or {}, num_predict=LOOK_TOKENS)
+                body["prompt"] = {"prompt_string": eyes.prompt(words, marker),
+                                  "multimodal_data": [base64.b64encode(picture).decode("ascii")]}
+                left = max(0.5, timeout - (time.perf_counter() - began))
+                status, data = self._send("127.0.0.1", serving.port, "POST", "/completion", body, left,
+                                          who="llama-server", down="The local model stopped answering.")
+        finally:
+            self._server.used(keep_alive_s(keep_alive))
+        if status >= 400:
+            detail = data.get("error") if isinstance(data, Mapping) else None
+            message = detail.get("message") if isinstance(detail, Mapping) else detail
+            raise LLMError(f"llama-server: {message or f'HTTP {status}'}")
+        return reply_of_completion(data, (time.perf_counter() - began) * 1000, load_ms=load_ms)
+
+    def _marker(self, port: int, timeout: float) -> str:
+        """The child's media marker (random per start, in /props): a picture's place in the prompt."""
+        status, data = self._send("127.0.0.1", port, "GET", "/props", None, min(timeout, 2.0), who="llama-server",
+                                  down="The local model stopped answering.")
+        marker = data.get("media_marker") if status < 400 and isinstance(data, Mapping) else None
+        return marker if isinstance(marker, str) and marker else MEDIA_MARKER
 
     def chat(self, model: str, messages: Sequence[Mapping[str, str]], *, schema: Mapping[str, Any] | None = None,
              options: Mapping[str, Any] | None = None, keep_alive: str = "10m", timeout: float = 8.0,
@@ -728,6 +830,8 @@ class LlamaClient(Ollama):
         return (*rows, *(row for row in theirs if row.name in ours and row.name not in child))
 
 
-def connect(url: str = DEFAULT_URL, runtime: Callable[[], str] = lambda: "auto") -> LlamaClient:
-    """The LLM client for ``llm.runtime`` (read on every call, so a settings change needs no restart)."""
-    return LlamaClient(url, shared(), runtime, files=_FILES, via_ollama=_VIA_OLLAMA)
+def connect(url: str, runtime: Callable[[], str], *, vision: Callable[[], bool]) -> LlamaClient:
+    """The LLM client for ``llm.runtime`` and ``llm.vision`` (read on every call: a settings change needs no
+    restart). Every client of the one child passes the same ``vision``, or each would restart it its own way."""
+    return LlamaClient(url, shared(), runtime, files=_FILES, via_ollama=_VIA_OLLAMA, vision=vision,
+                       projectors=_PROJECTORS)
