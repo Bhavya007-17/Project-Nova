@@ -345,6 +345,28 @@ memories aren't shared, this file is.
   (it owns the pipe). Extend the self-test instead of asking a human to load things. CfT 149 also started the host
   registered under `Google\Chrome`, so a test harness sets `NOVA_BRIDGE_FILE` to make whichever host starts read
   its bridge.
+- **A test harness serves its own pipe, never the tray app's.** On the shared pipe his Chrome's extension connects
+  too, and the bridge sends each command to whichever Chrome has focus: a self-test run opened the test page in his
+  Chrome and read its map from there. `selftest.py` writes a throwaway bridge file and starts CfT with
+  `NOVA_BRIDGE_FILE` pointing at it, so only CfT's host finds the test's pipe and his Chrome can stay open.
+- **A click in Chrome climbs a ladder (fix F4), each rung timed** (trace `click_rung`; `nova latency` "click rung"
+  and "click by" rows):
+  1. The page map: median 42 ms on YouTube, 45 ms on Canvas, 91 ms on Gmail (his Chrome), 5–15 ms on the test page.
+  2. Chrome's own controls (tabs, toolbar, bookmarks) from the prefetch UIA snapshot: a full read takes 69–144 ms
+     and finds 37–46 clickables outside the page.
+  3. The model picks a page row, only when it is already loaded on the GPU and only in what is left of 1.5 s
+     (27–37 rows: 447–813 ms). A click never waits for a load. Shown only page rows, qwen3.5:4b still answered
+     `ui_click` with a page row's number, so both count. A pick whose row shares no word with his words or the
+     model's asks first ("mailing list options" → "Manage newsletter": 753 ms, then the question).
+  4. Numbers.
+
+  Spoken numbers match written ones on both sides ("forty hours" ↔ "40 hours", "first place" ↔ "1st place"), so
+  a digit name no longer falls through to numbers: about 0.34 s end to end in the self-test.
+- **Chrome's own UI can't be read through UIA without turning web accessibility on.** Any UIA access to a Chrome
+  window switches the page's tree on (CfT 149, `chrome://accessibility`). A cold CfT didn't expose the page within
+  2.8 s of asking. Nova already reads the whole Chrome window for the prefetch, so the Chrome-UI rung reuses that
+  snapshot and drops anything whose centre lies inside the page's document element (UIA control type 50030). It
+  never waits for the page tree: F4's planned wait in `warm_snapshot` was dropped on that evidence.
 
 - **Chrome's built-in PDF viewer can't be scripted.** The content script finds nothing scrollable and reports
   `ok: true, moved: false`, which Nova reads as "Already at the bottom". Send real keys or the wheel to the focused

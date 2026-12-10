@@ -192,6 +192,7 @@ Embedding similarity between the utterance and each skill's trigger examples (sm
 ### 8.1 Finding things on screen
 He can't point, so Nova has to find the thing. In order, stopping at the first that gives exactly one answer:
 1. **By name.** "click Save", "open the downloads button": the page map in Chrome, the UIA tree elsewhere. Rank exact > starts-with > whole word > contains (+ `near <label>`). One non-risky match → act. Several → number just those. The risk check runs on the resolved label; a plain "OK" is risky when the dialog's own text is.
+   - **In Chrome (fix F4)** a click climbs, stopping at the first answer: the page map → Chrome's own controls (UIA, nothing inside the page) → the model picks a page row (only a model already loaded on the GPU, within the 1.5 s budget) → numbers. UIA reads the page itself only when the map is empty (PDF viewer, `chrome://` pages). Spoken numbers match written ones on both sides ("forty hours" ↔ "40 hours", "first" ↔ "1st"). Each click logs which rung answered and every rung's ms (`click_rung`).
 1b. **By meaning (Stage 07d).** Only when step 1 finds nothing or a tie.
    - **What the model sees:** the window as numbered rows (≤ 60 named, visible, enabled controls; OCR lines when UIA gives few), sent to the planner model with the user's words — the native twin of the page rows Tier 1 already reads.
    - **What it answers:** a row number, never a pixel.
@@ -280,7 +281,7 @@ Tags and grid live in their own click-through, capture-excluded window and disap
 | Tier 1 → action starts | ≤ 1.2 s on GPU (≤ 2.5 s CPU fallback) |
 | Session: end of clause → action starts (nothing queued ahead of it) | ≤ 0.8 s Tier 0 · ≤ 1.5 s Tier 1 |
 | Cold model: first loose request | waits for the load, never fails; island says "Warming up…" within 300 ms |
-| Page click incl. page map | ≤ 1.5 s |
+| Page click incl. page map (the whole Chrome ladder, fix F4) | ≤ 1.5 s |
 | Native click by name (UIA) | ≤ 1.0 s |
 | Number tags on screen after "show numbers" | ≤ 0.5 s from UIA / DOM; OCR tags may follow |
 | Dictation segment lands after a pause | ≤ 1.0 s |
