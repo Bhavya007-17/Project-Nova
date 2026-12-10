@@ -73,7 +73,8 @@ class Run:
     """Feeds inputs in order and keeps the effects of the last step."""
 
     def __init__(self, machine=None):
-        self.m = machine or Machine()
+        # Written while every trigger opened a talk (fix F3); fix F4b turned talks off (tests/test_one_command.py).
+        self.m = machine or Machine(talks=True)
         self.effects = ()
         self.all = []
 
@@ -296,7 +297,7 @@ def test_name_seen_in_live_words_then_a_pause_still_claims_the_command():
 def test_name_alone_claims_only_fresh_speech():
     from nova.state import Spoken
 
-    stale = Machine(spoken=(Spoken(9, 1.0, 2.0),))  # an utterance from long ago whose final never came
+    stale = Machine(spoken=(Spoken(9, 1.0, 2.0),), talks=True)  # an utterance from long ago whose final never came
     run = Run(stale)(SpeechStart(10, 30.0), SpeechEnd(10, "silence", 30.4), heard(10, "Nova.", 30.6))
     assert run.m.talk is not None and not spoken_talk(run, 9) and spoken_talk(run, 10)
 
@@ -1447,7 +1448,7 @@ def test_a_final_given_up_on_is_no_longer_a_talk_clause():
 
 
 def test_idle_s_comes_from_the_machine():
-    run = talking(1.0, Machine(idle_s=12.0))
+    run = talking(1.0, Machine(idle_s=12.0, talks=True))
     assert run.m.talk.closes_at() == pytest.approx(1.1 + 12.0)
     say(run, 1, "open notepad", 2.0)
     run(Done(True, 4.0))

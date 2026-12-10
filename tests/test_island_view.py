@@ -549,3 +549,17 @@ def test_guiding_inside_a_talk_shows_the_guide_face():
     tapped = reduce(reduce(running(feed(opened(), final(2, "Show me.")), 2, "show me", ("Task",)),
                            Guiding(True, "1 · Click “View”")), talk("closed", "tap"))
     assert tapped.state == "guide"  # the talk closed, the guide goes on
+
+
+def test_always_listening_shows_nothing_until_a_command_is_accepted():
+    """Fix F4b: speech nobody addressed to Nova never shows; an accepted plain command shows, then the island hides."""
+    view = feed(READY, AlwaysListeningChanged(True))
+    assert view.state == "hidden"
+    view = feed(view, partial(1, "so then I told him"), final(1, "so then I told him the music was too loud"))
+    assert view.state == "hidden" and view.words == ""
+    view = feed(view, partial(2, "open spot"), final(2, "open Spotify"))
+    assert view.state == "hidden" and view.words == ""  # not shown before the gate takes it
+    view = feed(view, go("idle", "thinking"), gated(2, "open Spotify"))
+    assert view.state == "thinking" and view.words == "open Spotify"
+    view = feed(view, CommandFinished(True, "Opened Spotify"), go("thinking", "done"), go("done", "idle"))
+    assert view.state == "hidden"

@@ -371,6 +371,9 @@ class Machine:
     idle_s: float = TALK_IDLE_S  # a talk closes after this long without a command (the controller sets it)
     talk_command: bool = False  # the running command came from a talk or opened one: no follow-up window after it
     choices: tuple[str, ...] = ()  # the Clarify on screen: its choices (fix F3: in a talk, other words move on)
+    # Fix F4b, his call: nothing opens a talk. The name, a hold and a tap give one command, then the follow-up window.
+    # The talk code stays for its own tests and eval (talks=True) until a cleanup stage removes it.
+    talks: bool = False
 
 
 @dataclass(frozen=True)
@@ -575,7 +578,8 @@ def _start(m: Machine, nxt: Waiting, rest: tuple[Waiting, ...], stale: tuple[Eff
 
 def _power(m: Machine, e: Power) -> Step:
     if e.on and m.state is State.OFF:
-        return _go(Machine(state=State.OFF, asleep=m.asleep, idle_s=m.idle_s), State.IDLE, "Nova is on")
+        return _go(Machine(state=State.OFF, asleep=m.asleep, idle_s=m.idle_s, talks=m.talks), State.IDLE,
+                   "Nova is on")
     if not e.on and m.state is not State.OFF:
         closed = (TalkEvent("closed", "off", None),) if m.talk is not None else ()
         off = _go(m, State.OFF, "Nova is off", session=None, speaking=None, deadline=None, follow_up_until=0.0,
@@ -845,11 +849,15 @@ def _release(m: Machine, e: Release) -> Step:
     if m.state is not State.LISTENING or session is None or session.trigger != e.source or not session.held:
         return Step(m)
     released = replace(session, held=False)
-    if e.hold:  # push-to-talk: the release is the end of speech; its command opens a talk (see _heard, fix F3)
+    if e.hold:  # push-to-talk: the release is the end of speech; with talks on its command opens one (fix F3)
         if _speaking_mine(m):
             return Step(replace(m, session=released), (EndUtterance(),))
-        return _opening(_idle(m, "released: nothing heard"), e.at, session.trigger, marks_from=e.at)
-    # A tap opens a talk session (SPEC §5): what he is already saying is its first clause.
+        nothing = _idle(m, "released: nothing heard")
+        return _opening(nothing, e.at, session.trigger, marks_from=e.at) if m.talks else nothing
+    if not m.talks:  # a tap: listen for one command, until he stops (fix F4b)
+        deadline = None if session.utterance is not None else e.at + TAP_WAIT_S
+        return Step(replace(m, session=released, deadline=deadline))
+    # With talks on, a tap opens a talk session: what he is already saying is its first clause.
     idle = _idle(m, "talk session")
     m, opened = _open_talk(idle.machine, e.at, session.trigger, running=False, marks_from=e.at - e.held - CLAIM_S)
     return Step(m, (*opened, *idle.effects))
@@ -967,8 +975,9 @@ def _heard(m: Machine, e: Heard) -> Step:
     decision = decide(e.text, addressing(m, e.utterance, e.at), e.env)
     said = spoken(m, e.utterance)
     began = said.started if said is not None else e.at
-    # What he held the key for opens a talk, like "Nova, <command>": it is the first clause (fix F3).
-    held = m.session.trigger if mine and m.session.trigger in ("copilot", "chord") and m.talk is None else None
+    # With talks on, what he held the key for opens a talk, like "Nova, <command>": it is the first clause (fix F3).
+    held = (m.session.trigger if m.talks and mine and m.session.trigger in ("copilot", "chord") and m.talk is None
+            else None)
     if not decision.accepted:
         if mine:
             result = _idle(m, decision.why, Ignored(decision, e.utterance))
@@ -981,7 +990,8 @@ def _heard(m: Machine, e: Heard) -> Step:
         said = spoken(m, e.utterance)
         since = said.ended if said is not None and said.ended is not None else e.at
         return Step(replace(m, queue=(*m.queue, Waiting(decision, e.utterance, since))), (Queued(decision, e.utterance),))
-    opens = (decision.via == "wake" or held is not None) and m.talk is None and m.state is not State.PASSTHROUGH
+    opens = (m.talks and (decision.via == "wake" or held is not None) and m.talk is None
+             and m.state is not State.PASSTHROUGH)
     if decision.wake_only and opens:  # the name alone opens a talk: what he says next is its first clause
         effects = (Preload("wake"), Woke(decision, e.utterance))
         result = _idle(m, "talk session", *effects) if mine else Step(m, effects)
