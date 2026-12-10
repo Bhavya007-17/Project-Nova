@@ -44,11 +44,13 @@ def test_eval_sessions_flags_parse(monkeypatch):
 def test_say_and_latency_dispatch(monkeypatch):
     seen = []
     monkeypatch.setattr("nova.say.main", lambda text, dry=False, chrome_wait=0.0: seen.append((text, dry)) or 0)
-    monkeypatch.setattr("nova.latency.main", lambda: seen.append("latency") or 0)
+    monkeypatch.setattr("nova.latency.main", lambda since=None, check=False: seen.append(("latency", since, check))
+                        or (1 if check else 0))
     assert cli.main(["say", "open chrome"]) == 0
     assert cli.main(["say", "--dry", "new tab"]) == 0
     assert cli.main(["latency"]) == 0
-    assert seen == [("open chrome", False), ("new tab", True), "latency"]
+    assert cli.main(["latency", "--since", "30m", "--check"]) == 1  # the check's exit code comes through (fix F5)
+    assert seen == [("open chrome", False), ("new tab", True), ("latency", None, False), ("latency", "30m", True)]
 
 
 def test_say_needs_text():

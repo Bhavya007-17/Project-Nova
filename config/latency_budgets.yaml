@@ -1,0 +1,19 @@
+# SPEC §16 as data (fix F5): the p95 budget, in ms, of each `nova latency` row named here.
+# `nova latency --since <time> --check` prints the table with these and exits 1 when a row with at least
+# min_samples samples is over its budget. Rows not named here have no budget. Shipped with Nova, not a setting.
+min_samples: 5
+budgets:
+  # from the end of speech (key release counts) to the first action
+  tier 0: 500
+  tier 1 GPU: 1200
+  tier 1 CPU: 2500
+  session tier 0: 800           # end of clause -> action, the queue wait behind earlier clauses taken out
+  session tier 1 GPU: 1500
+  session tier 1 CPU: 2500      # SPEC names no CPU budget in a session: the CPU fallback's
+  click: 1500                   # a click in Chrome, the whole ladder (page map -> Chrome's controls -> model)
+  native click: 1000            # a click by name answered by UI Automation / OCR
+  # per hop, not from speech
+  dictation segment: 1000       # the pause -> the text lands
+  task pick (by meaning): 1500  # GPU (3 s on CPU; the row doesn't split by device)
+  task step → next pick: 2000
+  guide click → next ring: 800

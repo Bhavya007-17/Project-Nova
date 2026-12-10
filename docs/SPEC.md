@@ -276,6 +276,8 @@ Tags and grid live in their own click-through, capture-excluded window and disap
 - On battery: always-listening off by default (setting); CPU-only LLM allowed.
 
 ## 16. Latency budgets (from end of speech; key release counts as the end)
+The p95 budgets below are data in `config/latency_budgets.yaml` (fix F5): `nova latency --since <time> --check` prints each row's p95 next to its budget and exits 1 when a row with ≥ 5 samples is over. A click command is a path of its own (`click`, `native click`), not part of its tier's row.
+
 | Path | Budget |
 |---|---|
 | Island reacts to key / wake name | ≤ 50 ms |
@@ -297,7 +299,7 @@ Tags and grid live in their own click-through, capture-excluded window and disap
 | Answer card updated after Claude finishes | ≤ 1 s after the done rule |
 
 App launch time itself is whatever the app takes (Chrome ≈ 1 s) — the benchmark is Bhavya doing it by hand.
-Every utterance logs `speech_end, stt_ms, tier, ctx_ms, llm_ms, exec_ms, verify_ms, total_ms`. `nova latency` prints p50/p95 per path.
+Every utterance logs `speech_end, stt_ms, tier, ctx_ms, llm_ms, exec_ms, verify_ms, total_ms`. `nova latency` prints p50/p95 per path; `--check` holds them to the file.
 
 ## 17. Layout and config
 ```text

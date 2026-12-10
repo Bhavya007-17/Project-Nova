@@ -4,7 +4,8 @@
 speech -> done (app start-up and the like included). Typed `nova say` commands have no
 speech, so they're listed apart. Path rows (SPEC §16 budgets): tier 0, tier 1 GPU / CPU; talk-session clauses
 (07b) have their own "session tier …" rows without the time they waited behind earlier clauses, which is
-the "session queue wait" row.
+the "session queue wait" row. Click commands have click rows instead of tier rows (fix F5).
+`--since` keeps the traces from a time on; `--check` compares each row's p95 with config/latency_budgets.yaml.
 Dictation rows (SPEC §11: a segment lands <= 1 s after the pause): p50 / p95 from the moment
 the pause ended the segment to the text landing; "done" = from the end of his speech. A misheard
 word the local model found is fixed in place later: its row says when the fix landed.
@@ -14,9 +15,14 @@ from __future__ import annotations
 
 import json
 import math
+import re
+import sys
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
+
+import yaml
 
 from . import paths
 from .log import TRACE_FILE
@@ -28,6 +34,19 @@ GUIDE_RING = "guide click → next ring"  # his click seen → the next ring up 
 _HOPS = {"pick_ms": TASK_PICK, "step_ms": TASK_STEP, "ring_ms": GUIDE_RING}
 RUNG = "click rung "  # + a rung of a click's ladder (fix F4): what that rung cost each time it ran
 CLICK_BY = "click by "  # + the rung that answered ("nothing": the click failed): the whole ladder's ms
+# A click command's path row from the end of speech (fix F5): its budget is a click's, not its tier's. "click" = Chrome's
+# ladder (or a click from before F4), "native click" = UI Automation / OCR answered, "click → numbers" = no rung found
+# it and the numbers wait for him (no budget, like "asked first").
+CLICK, NATIVE_CLICK, NUMBERS_CLICK = "click", "native click", "click → numbers"
+_CLICK_TYPES = frozenset({"ui_click", "page_click"})
+BUDGETS_FILE = paths.CONFIG / "latency_budgets.yaml"  # SPEC §16 as p95 per row (fix F5)
+_AGO = re.compile(r"(\d+)\s*([mhd])", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class Budgets:
+    p95: dict[str, float]  # row name -> p95 budget, ms
+    min_samples: int = 5  # a row with fewer samples isn't checked
 
 
 @dataclass(frozen=True)
@@ -107,6 +126,9 @@ def summarize(records: Iterable[dict]) -> list[Row]:
         overall = "all typed" if record.get("via") == "say" else "all commands"
         tier = record.get("tier")
         path = "tier 0" if tier == "0" else (f"tier 1 {str(record.get('device') or '?').upper()}" if tier == "1" else "")
+        click = _click_path(record) if path else ""
+        if click:  # in or out of a session: a click's budget is the same
+            path = click if tier == "0" else f"{click} {path}"
         if path and record.get("via") == "say":
             path = f"(typed) {path}"
         # A talk-session clause (07b) may wait behind earlier ones: its path row takes that wait out, and the wait
@@ -114,7 +136,7 @@ def summarize(records: Iterable[dict]) -> list[Row]:
         waited = record.get("queue_ms") if record.get("talk") else None
         waited = float(waited) if isinstance(waited, (int, float)) else 0.0
         if path and record.get("talk"):
-            path = f"session {path}"
+            path = path if click else f"session {path}"
             if waited:
                 starts.setdefault("session queue wait", []).append(waited)
         for key in (name,) if record.get("asked") else tuple(k for k in (name, overall, path) if k):
@@ -130,7 +152,8 @@ def summarize(records: Iterable[dict]) -> list[Row]:
             after, total, landed = dictated[key]
             rows.append(Row(key, len(after), percentile(after, 50), percentile(after, 95),
                             percentile(total, 50) if total else None, sum(landed)))
-    for name in sorted(starts, key=lambda n: (n.startswith(("all", "(typed)", "tier", "session")), n)):
+    for name in sorted(starts, key=lambda n: (n.startswith(("all", "(typed)", "tier", "session", CLICK, NATIVE_CLICK)),
+                                              n)):
         values = starts[name]
         total = totals.get(name)
         rows.append(Row(name, len(values), percentile(values, 50), percentile(values, 95),
@@ -161,23 +184,122 @@ def _ladder(rung: object, ok: bool, hops: dict[str, list[float]], clicks: dict[s
         oks.append(1 if ok else 0)
 
 
-def render(rows: Sequence[Row]) -> str:
+def _click_path(record: dict) -> str:
+    """A click command's path row (fix F5), by the rung of its ladder that answered; "" when it isn't a click."""
+    if record.get("type") not in _CLICK_TYPES:
+        return ""
+    steps = record.get("steps")
+    answered = next((step["click_rung"].get("answered") for step in steps if isinstance(step, dict)
+                     and isinstance(step.get("click_rung"), dict)), None) if isinstance(steps, list) else None
+    if answered == "numbers":
+        return NUMBERS_CLICK
+    return NATIVE_CLICK if answered in ("uia", "ocr") else CLICK
+
+
+def load_budgets(path: Path) -> Budgets:
+    """``config/latency_budgets.yaml``: ``budgets:`` row name -> p95 ms, ``min_samples:`` (default 5). ValueError
+    names what is wrong; OSError when the file can't be read."""
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as error:
+        raise ValueError(f"{path.name} isn't YAML: {error}") from None
+    table = data.get("budgets") if isinstance(data, dict) else None
+    entries = table.items() if isinstance(table, dict) else None
+    if entries is None:  # a file of the wrong shape: ValueError like every other mistake in it
+        raise ValueError(f"{path.name} needs a 'budgets:' map of row name -> p95 ms")
+    p95 = {}
+    for name, ms in entries:
+        if isinstance(ms, bool) or not isinstance(ms, (int, float)) or ms <= 0:
+            raise ValueError(f"{path.name}: the budget for {name!r} must be a positive number of ms, not {ms!r}")
+        p95[str(name)] = float(ms)
+    least = data.get("min_samples", 5)
+    if isinstance(least, bool) or not isinstance(least, int) or least < 1:
+        raise ValueError(f"{path.name}: min_samples must be a whole number >= 1, not {least!r}")
+    return Budgets(p95, least)
+
+
+def parse_since(text: str, now: datetime | None = None) -> datetime:
+    """``--since``: an ISO date / time (no zone = this laptop's) or how long ago: ``30m``, ``2h``, ``1d``."""
+    stripped = text.strip()
+    ago = _AGO.fullmatch(stripped)
+    if ago:
+        unit = {"m": "minutes", "h": "hours", "d": "days"}[ago.group(2).lower()]
+        return (now or datetime.now().astimezone()) - timedelta(**{unit: int(ago.group(1))})
+    try:
+        moment = datetime.fromisoformat(stripped)
+    except ValueError:
+        raise ValueError(f"--since {text!r}: give a time like 2026-12-10T14:00 or how long ago: 30m, 2h, 1d") \
+            from None
+    return moment if moment.tzinfo else moment.astimezone()
+
+
+def records_since(records: Iterable[dict], moment: datetime) -> list[dict]:
+    """The records stamped (``ts``) at or after ``moment``; a record with no readable stamp is left out."""
+    kept = []
+    for record in records:
+        stamp = record.get("ts")
+        try:
+            when = datetime.fromisoformat(stamp) if isinstance(stamp, str) else None
+        except ValueError:
+            when = None
+        if when is not None and (when if when.tzinfo else when.astimezone()) >= moment:
+            kept.append(record)
+    return kept
+
+
+def over_budget(rows: Sequence[Row], budgets: Budgets) -> list[Row]:
+    return [row for row in rows if row.name in budgets.p95 and row.count >= budgets.min_samples
+            and row.p95 > budgets.p95[row.name]]
+
+
+def render(rows: Sequence[Row], budgets: Budgets | None = None) -> str:
     if not rows:
         return "No commands in the log yet."
-    lines = [f"{'path':<26} {'n':>4} {'start p50':>10} {'start p95':>10} {'done p50':>9} {'ok':>5}"]
+    over = {row.name for row in over_budget(rows, budgets)} if budgets else set()
+    lines = [f"{'path':<26} {'n':>4} {'start p50':>10} {'start p95':>10} {'done p50':>9} {'ok':>5}"
+             + (f" {'p95 budget':>10}" if budgets else "")]
     for row in rows:
         done = f"{row.total_p50:.0f}" if row.total_p50 is not None else ""
         ok = f"{row.ok}/{row.count}" if row.name != "speech → text" and row.name not in _HOPS.values() \
             and not row.name.startswith(RUNG) else ""
-        lines.append(f"{row.name:<26} {row.count:>4} {row.p50:>10.0f} {row.p95:>10.0f} {done:>9} {ok:>5}")
+        line = f"{row.name:<26} {row.count:>4} {row.p50:>10.0f} {row.p95:>10.0f} {done:>9} {ok:>5}"
+        if budgets and row.name in budgets.p95:
+            line += f" {budgets.p95[row.name]:>10.0f}" + ("  OVER" if row.name in over else "")
+        lines.append(line)
     lines.append("ms from the end of speech (key release counts): start = first action began, done = finished.")
     if any(row.name in _HOPS.values() for row in rows):
         lines.append("task / guide rows: ms per step, not from speech — p50 / p95 in the start columns.")
+    if any(row.name.startswith((CLICK, NATIVE_CLICK)) and not row.name.startswith((RUNG, CLICK_BY)) for row in rows):
+        lines.append("click / native click: click commands from the end of speech, left out of the tier rows (fix F5).")
     if any(row.name.startswith((RUNG, CLICK_BY)) for row in rows):
         lines.append("click rows: ms finding what to click (fix F4), not from speech — 'by' = the rung that answered.")
     return "\n".join(lines)
 
 
-def main(path: Path | None = None) -> int:
-    print(render(summarize(read_records(path or paths.LOGS / TRACE_FILE))))
+def main(path: Path | None = None, *, since: str | None = None, check: bool = False,
+         budgets_path: Path | None = None) -> int:
+    """Print the table. ``check``: also each budgeted row's p95 budget; 1 when a row with enough samples is over it.
+    2 when ``since`` or the budgets file can't be read."""
+    try:
+        moment = parse_since(since) if since else None
+        budgets = load_budgets(budgets_path or BUDGETS_FILE) if check else None
+    except (ValueError, OSError) as error:
+        print(f"nova latency: {error}", file=sys.stderr)
+        return 2
+    records = read_records(path or paths.LOGS / TRACE_FILE)
+    rows = summarize(records_since(records, moment) if moment else records)
+    print(render(rows, budgets))
+    if budgets is None:
+        return 0
+    few = [row.name for row in rows if row.name in budgets.p95 and row.count < budgets.min_samples]
+    if few:
+        print(f"fewer than {budgets.min_samples} samples, not checked: {', '.join(few)}")
+    over = over_budget(rows, budgets)
+    if over:
+        print("over budget: " + "; ".join(f"{row.name} (p95 {row.p95:.0f} > {budgets.p95[row.name]:.0f} ms)"
+                                          for row in over))
+        return 1
+    checked = sum(1 for row in rows if row.name in budgets.p95 and row.count >= budgets.min_samples)
+    print(f"within budget: {checked} row(s) with {budgets.min_samples}+ samples checked" if checked
+          else f"nothing checked: no budgeted row has {budgets.min_samples} samples yet")
     return 0

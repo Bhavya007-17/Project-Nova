@@ -1,8 +1,13 @@
 """`nova latency`: p50 / p95 per command type from the trace log (SPEC §16)."""
 
 import json
+from datetime import datetime, timedelta, timezone
 
-from nova.latency import GUIDE_RING, TASK_PICK, TASK_STEP, read_records, render, summarize
+import pytest
+
+from nova import paths
+from nova.latency import (GUIDE_RING, TASK_PICK, TASK_STEP, Budgets, load_budgets, main, parse_since, read_records,
+                          records_since, render, summarize)
 
 
 def rec(kind="command", type_="open_app", start=100.0, total=300.0, ok=True, via="key"):
@@ -117,3 +122,140 @@ def test_click_rungs_get_rows_per_rung_and_per_answer():  # fix F4
     shown = render(list(rows.values()))
     assert "click by model" in shown and "2/2" in shown and "1/1" in shown
     assert "click rows" in shown
+
+
+# fix F5: budgets as data, --since and --check
+
+def clicked(start, answered=None, tier="0", queue=None, **extra):
+    step = {"action": "ui_click", "ok": True, "ms": 100.0, "method": "", "detail": ""}
+    if answered is not None:
+        step["click_rung"] = {"answered": answered, answered or "page": 50.0}
+    return {**rec(type_="ui_click", start=start), "tier": tier, "talk": True, "queue_ms": queue, "steps": [step],
+            **extra}
+
+
+def test_clicks_are_a_path_of_their_own():
+    records = [{**rec(start=400), "tier": "0", "talk": True, "queue_ms": None},
+               clicked(500, "page"), {**clicked(700), "type": "page_click", "queue_ms": 200.0},
+               clicked(600, "uia"), clicked(2000, "numbers"),
+               clicked(1400, "model", tier="1", device="gpu"), {**clicked(450, "page"), "via": "say"}]
+    rows = {row.name: row for row in summarize(records)}
+    assert rows["session tier 0"].count == 1 and rows["session tier 0"].p50 == 400  # no clicks in it
+    assert rows["click"].count == 2 and rows["click"].p50 == 500  # Chrome's ladder or no rung; the queue wait out
+    assert rows["native click"].count == 1 and rows["native click"].p50 == 600  # UIA answered
+    assert rows["click → numbers"].count == 1  # the numbers wait for him: no budget
+    assert rows["click tier 1 GPU"].p50 == 1400
+    assert rows["(typed) click"].count == 1
+    assert rows["ui_click"].count == 4 and rows["all commands"].count == 6
+
+
+def write_budgets(tmp_path, text):
+    path = tmp_path / "budgets.yaml"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_budgets_file_parses(tmp_path):
+    budgets = load_budgets(write_budgets(tmp_path, "min_samples: 3\nbudgets:\n  tier 0: 500\n  click: 1500.5\n"))
+    assert budgets == Budgets({"tier 0": 500.0, "click": 1500.5}, 3)
+    assert load_budgets(write_budgets(tmp_path, "budgets:\n  tier 0: 500\n")).min_samples == 5  # the default
+
+
+@pytest.mark.parametrize("text", ["budgets:\n  tier 0: fast\n", "budgets:\n  tier 0: -5\n", "budgets:\n  tier 0: true\n",
+                                  "min_samples: 5\n", "budgets: [500]\n", "min_samples: 0\nbudgets:\n  tier 0: 5\n",
+                                  "- just\n- a list\n", "budgets: {tier 0: 500\n"])
+def test_bad_budgets_files_are_refused(tmp_path, text):
+    with pytest.raises(ValueError):
+        load_budgets(write_budgets(tmp_path, text))
+
+
+def test_shipped_budgets_are_spec_16():
+    budgets = load_budgets(paths.CONFIG / "latency_budgets.yaml")
+    assert budgets.min_samples == 5
+    assert budgets.p95 == {
+        "tier 0": 500, "tier 1 GPU": 1200, "tier 1 CPU": 2500,
+        "session tier 0": 800, "session tier 1 GPU": 1500, "session tier 1 CPU": 2500,
+        "click": 1500, "native click": 1000, "dictation segment": 1000,
+        TASK_PICK: 1500, TASK_STEP: 2000, GUIDE_RING: 800,
+    }
+
+
+EST = timezone(timedelta(hours=-5))
+NOW = datetime(2026, 12, 10, 15, 0, tzinfo=EST)
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("30m", NOW - timedelta(minutes=30)), ("2h", NOW - timedelta(hours=2)), ("1d", NOW - timedelta(days=1)),
+    (" 45 M ", NOW - timedelta(minutes=45)),
+    ("2026-12-10T14:05-05:00", datetime(2026, 12, 10, 14, 5, tzinfo=EST)),
+    ("2026-12-10", datetime(2026, 12, 10).astimezone()),  # no zone: this laptop's
+    ("2026-12-10 14:05", datetime(2026, 12, 10, 14, 5).astimezone()),
+])
+def test_since_takes_a_time_or_how_long_ago(text, expected):
+    assert parse_since(text, now=NOW) == expected
+
+
+@pytest.mark.parametrize("text", ["yesterday", "5x", "", "-2h", "2026-13-01"])
+def test_since_refuses_what_it_cannot_read(text):
+    with pytest.raises(ValueError):
+        parse_since(text, now=NOW)
+
+
+def test_since_keeps_records_from_then_on():
+    records = [{"ts": "2026-12-10T13:59:59.999-05:00", "n": 1}, {"ts": "2026-12-10T14:00:00.000-05:00", "n": 2},
+               {"ts": "2026-12-10T20:30:00.000+01:00", "n": 3},  # 14:30 EST
+               {"n": 4}, {"ts": "not a time", "n": 5}, {"ts": 5, "n": 6}]
+    kept = records_since(records, datetime(2026, 12, 10, 14, 0, tzinfo=EST))
+    assert [r["n"] for r in kept] == [2, 3]
+
+
+def traces(tmp_path, starts, ts="2026-12-10T14:30:00.000-05:00"):
+    path = tmp_path / "traces.jsonl"
+    with path.open("a", encoding="utf-8") as file:
+        for start in starts:
+            file.write(json.dumps({**rec(start=start), "tier": "0", "talk": True, "queue_ms": None, "ts": ts}) + "\n")
+    return path
+
+
+BUDGETS = "min_samples: 5\nbudgets:\n  session tier 0: 800\n  click: 1500\n"
+
+
+def test_check_is_green_then_red_after_a_fixture_is_made_slow(tmp_path, capsys):
+    budgets = write_budgets(tmp_path, BUDGETS)
+    path = traces(tmp_path, [300, 320, 340, 360, 380])
+    assert main(path, check=True, budgets_path=budgets) == 0
+    shown = capsys.readouterr().out
+    assert "800" in shown and "within budget" in shown and "OVER" not in shown
+    path.write_text("", encoding="utf-8")
+    traces(tmp_path, [300, 320, 340, 360, 2000])  # p95 = 1664 ms
+    assert main(path, check=True, budgets_path=budgets) == 1
+    shown = capsys.readouterr().out
+    assert "OVER" in shown and "session tier 0" in shown.splitlines()[-1]
+
+
+def test_check_skips_rows_with_too_few_samples(tmp_path, capsys):
+    path = traces(tmp_path, [3000, 3000, 3000, 3000])
+    assert main(path, check=True, budgets_path=write_budgets(tmp_path, BUDGETS)) == 0
+    assert "fewer than 5" in capsys.readouterr().out
+
+
+def test_check_with_since_leaves_older_sessions_out(tmp_path, capsys):
+    path = traces(tmp_path, [3000] * 5, ts="2026-12-09T20:00:00.000-05:00")
+    traces(tmp_path, [300] * 5)
+    budgets = write_budgets(tmp_path, BUDGETS)
+    assert main(path, check=True, budgets_path=budgets) == 1
+    assert main(path, since="2026-12-10T00:00-05:00", check=True, budgets_path=budgets) == 0
+    capsys.readouterr()
+
+
+def test_bad_since_or_budgets_file_is_a_usage_error(tmp_path, capsys):
+    path = traces(tmp_path, [300] * 5)
+    assert main(path, since="whenever") == 2
+    assert main(path, check=True, budgets_path=write_budgets(tmp_path, "budgets: [1]\n")) == 2
+    assert main(path, check=True, budgets_path=tmp_path / "missing.yaml") == 2
+    assert "whenever" in capsys.readouterr().err
+
+
+def test_plain_latency_has_no_budget_column(tmp_path, capsys):
+    assert main(traces(tmp_path, [300] * 5)) == 0
+    assert "budget" not in capsys.readouterr().out

@@ -69,7 +69,11 @@ def _parser() -> argparse.ArgumentParser:
                            help="compare runtimes on the GPU model instead, e.g. ollama,llama-server")
     bench_llm.add_argument("--cases", type=int, default=36, metavar="N", help="--runtime: warm cases (default 36)")
     bench_llm.add_argument("--rounds", type=int, default=2, metavar="N", help="--runtime: back-to-back rounds")
-    sub.add_parser("latency", help="p50/p95 per command type from the logs")
+    latency_cmd = sub.add_parser("latency", help="p50/p95 per command type from the logs")
+    latency_cmd.add_argument("--since", metavar="TIME",
+                             help="only traces from then on: 2026-12-10T14:00 (this laptop's zone) or 30m / 2h / 1d ago")
+    latency_cmd.add_argument("--check", action="store_true",
+                             help="compare each p95 with config/latency_budgets.yaml (SPEC §16); exit 1 when one is over")
     numbers = sub.add_parser("numbers", help="what \"show numbers\" tags on a window: --dump saves the boxes + a picture")
     numbers.add_argument("--dump", action="store_true", required=True,
                          help="save the tags (JSON) and the window's pixels (PNG) to data/")
@@ -150,7 +154,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if command == "latency":
         from . import latency
 
-        return latency.main()
+        return latency.main(since=args.since, check=args.check)
     if command == "rows":
         from .actions import rows_dump
 
