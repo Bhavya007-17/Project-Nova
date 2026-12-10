@@ -98,12 +98,14 @@ def page_asker(tier1: _Thinks) -> Callable[[str, Sequence[str], float], Answer]:
         if thought.error:
             _log.info("page pick: no answer (%s)", thought.error)
             return None
-        answer = parse(thought.data, "page_click")
+        # Only page rows were sent, so a ui_click's number is a page row too (qwen3.5:4b answered ui_click#21 for a
+        # paraphrase in the selftest).
+        answer = parse(thought.data, "page_click") or parse(thought.data, "ui_click")
         if answer is None or not 1 <= answer[0] <= len(lines):
             _log.info("page pick: %r -> no row in %.0f ms (%s)", name, thought.ms, _shape(thought.data))
             return None
         row = lines[answer[0] - 1].split(" ", 1)[-1]  # "3 button: Manage newsletter [Account]" without its number
-        if not any(rows.shares_word(said, row) for said in (name, _described(thought.data))):
+        if not any(rows.shares_word(said, row) for said in (name, _described(thought.data), _named(thought.data))):
             answer = (answer[0], 0.0)
         _log.info("page pick: %r -> %s in %.0f ms (%s rows)", name, answer, thought.ms, len(lines))
         return answer

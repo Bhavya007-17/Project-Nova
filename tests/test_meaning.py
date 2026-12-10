@@ -135,3 +135,12 @@ def test_shape_names_what_the_model_answered_without_its_words():
     assert meaning._shape(data) == "act: page_fill#1"
     assert meaning._shape({"kind": "clarify", "steps": [], "question": "which one?"}) == "clarify: "
     assert meaning._shape(None) == "no plan"
+
+
+def test_page_asker_takes_a_ui_click_on_a_page_row():
+    # Measured (selftest, qwen3.5:4b): with only page rows in front of it the model answered ui_click#21 for a
+    # paraphrase. The rows it saw were the page's, so the number is a page row; its name counts as the description.
+    tier1 = FakeTier1(Thought(act({"action": "ui_click", "name": "Manage newsletter", "element": 3}, 0.8)))
+    assert meaning.page_asker(tier1)("the mailing list options", PAGE_ROWS, 1.2) == (3, 0.8)
+    unnamed = FakeTier1(Thought(act({"action": "ui_click", "name": "subscriptions", "element": 3}, 0.8)))
+    assert meaning.page_asker(unnamed)("the mailing list options", PAGE_ROWS, 1.2) == (3, 0.0)
