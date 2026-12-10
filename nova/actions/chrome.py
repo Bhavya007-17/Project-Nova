@@ -322,6 +322,10 @@ _ASK = {"page_click": "Click which one?", "page_fill": "Type into which one?", "
 _VERB = {"page_click": "Click", "page_fill": "Type into", "scroll_to": "Scroll to"}
 
 
+class NotOnPage(ActionError):
+    """The page map has elements, none of them what he said (fix F4: the ladder goes on to the model, then numbers)."""
+
+
 class ChromeHands:
     def __init__(self, chrome: Chrome, *, now: Callable[[], datetime] = lambda: datetime.now().astimezone()) -> None:
         self.chrome = chrome
@@ -394,7 +398,7 @@ class ChromeHands:
                 secrets = [e for e in view.elements if e.secret]
                 if pagemap.decide(pagemap.rank(secrets, description, kind="click")).kind != "none":
                     raise ActionError("That's a password field — I never type there.")
-            raise ActionError(f"Couldn't find “{_cut(description)}” on this page.")
+            raise NotOnPage(f"Couldn't find “{_cut(description)}” on this page.")
         if decision.kind == "one" and decision.best is not None:
             return _target(s, decision.best)
         options = tuple(_target(s, e) for e in decision.options)
@@ -402,6 +406,23 @@ class ChromeHands:
             return Pick(f"{_VERB[s.action]} “{_cut(decision.options[0].name)}”?", (pagemap.label(decision.options[0]),),
                         options)
         return Pick(_ASK[s.action], tuple(pagemap.label(e) for e in decision.options), options)
+
+    def missed(self, description: str) -> PageRows | None:
+        """The last page map's best rows for what its ranking missed (fix F4, the ladder's model rung): no new read."""
+        last = self.chrome.last_map
+        if last is None or not last.elements:
+            return None
+        top = pagemap.top_for_llm(last.elements, description, now=self._now().replace(tzinfo=None), limit=LLM_ROWS,
+                                  viewport=last.viewport)
+        return PageRows(tuple(top), last.ms, None) if top else None
+
+    @staticmethod
+    def chosen(s: Step, element: pagemap.Element, *, sure: bool) -> Step | Pick:
+        """``s`` pointed at the element the model picked: as it is when the model is sure, else asked first."""
+        target = _target(s, element)
+        if sure:
+            return target
+        return Pick(f"{_VERB[s.action]} “{_cut(element.name)}”?", (pagemap.label(element),), (target,))
 
     def _canvas_due(self, name: str, asked: str = "") -> Pick | Outcome:
         self._need()

@@ -206,6 +206,7 @@ def main(text: str, *, dry: bool = False, chrome_wait: float = 0.0) -> int:
     hands = WindowsHands(store.current, nova=NovaControls(
         dictation=dictate, listening=lambda op: "Sleep runs in the tray app"), chrome=chrome)
     hands.pointer.meaning = meaning.asker(_tier1)  # click by meaning (Stage 07d)
+    hands.page_meaning = meaning.page_asker(_tier1)  # Chrome's model rung (fix F4)
     hands.picker = task.model_picker(_tier1)  # a task's next step (Stage 07d)
     hands.rewriter = rewriter
     router = Router(_tier1, page=chrome.page_rows if chrome is not None else None, buttons=hands.button_named)

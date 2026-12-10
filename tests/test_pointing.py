@@ -391,8 +391,9 @@ class Meaning:
     def __init__(self, answer=None, error=None):
         self.answer, self.error, self.calls = answer, error, []
 
-    def __call__(self, name, lines):
+    def __call__(self, name, lines, budget_s=None):
         self.calls.append((name, list(lines)))
+        self.budgets = [*getattr(self, "budgets", []), budget_s]
         if self.error:
             raise self.error
         return self.answer
@@ -446,6 +447,93 @@ def test_no_answer_a_failure_or_a_bad_number_keeps_the_old_way():
         assert outcome.method == "numbers" and "don't see" in outcome.detail
         assert len(shown(events)[-1].tags) == 3
         pointer.hide()
+
+
+# --- fix F4: each rung timed; the model gets only what is left of the click's second -----------------------------
+
+class Ticks:
+    """A clock that moves ``step`` s every time it is read."""
+
+    def __init__(self, step=0.0):
+        self.now, self.step = 100.0, step
+
+    def __call__(self):
+        self.now += self.step
+        return self.now
+
+
+def timed(elements, step=0.0, lines=()):
+    focus = FakeFocus(elements)
+    pointer = Pointer(focus, ocr_lines=lambda rect: list(lines), monitor_for=lambda hwnd: MON,
+                      frame=lambda hwnd: FRAME, clock=Ticks(step))
+    return pointer, focus
+
+
+def test_locate_names_the_rung_that_answered():
+    from nova.actions.ladder import Ladder
+
+    pointer, _ = timed(ROW)
+    ladder = Ladder()
+    assert pointer.locate(WIN, "open", ladder=ladder).target.name == "Open"
+    assert ladder.done().answered == "uia" and [n for n, _ in ladder.done().ms] == ["uia"]
+
+    pointer, _ = timed(ROW)
+    pointer.meaning = Meaning((2, 0.9))
+    ladder = Ladder()
+    assert pointer.locate(WIN, "the one that loads a file", ladder=ladder).target.name == "Open"
+    assert ladder.done().answered == "meaning" and [n for n, _ in ladder.done().ms] == ["uia", "ocr", "meaning"]
+
+    pointer, _ = timed(ROW)  # no model: numbers, no meaning rung
+    ladder = Ladder()
+    assert pointer.locate(WIN, "frobnicate", ladder=ladder).method == "numbers"
+    assert ladder.done().answered == "numbers" and [n for n, _ in ladder.done().ms] == ["uia", "ocr", "numbers"]
+    pointer.hide()
+
+
+def test_the_model_gets_what_is_left_of_the_budget():
+    from nova.actions.ladder import Ladder
+
+    clock = Ticks(0.1)  # every reading costs 0.1 s
+    pointer, _ = timed(ROW)
+    pointer.meaning = Meaning((2, 0.9))
+    pointer.locate(WIN, "the one that loads a file", ladder=Ladder(clock), budget_s=1.0)
+    (budget,) = pointer.meaning.budgets
+    assert 0.0 < budget < 1.0
+
+
+# --- fix F4 rung 2: Chrome's own controls, never the page ---------------------------------------------------------
+
+DOCUMENT = 50030
+CHROME = Win(hwnd=1, pid=2, tid=3, title="Rain - Google Chrome", cls="Chrome_WidgetWin_1", exe="chrome.exe",
+             aumids=())
+BROWSER = [button(1, "Reload", (100, 100, 130, 130)), button(2, "Bookmarks", (140, 100, 170, 130)),
+           Element(3, "", DOCUMENT, (100, 150, 900, 700), frozenset()),
+           button(4, "Bookmarks", (200, 300, 300, 330)), button(5, "Subscribe", (200, 400, 300, 430))]
+
+
+def test_chrome_ui_finds_the_browsers_own_button_and_never_one_on_the_page():
+    pointer, _ = timed(BROWSER)
+    found = pointer.chrome_ui(CHROME, "bookmarks")
+    assert found.target.name == "Bookmarks" and found.target.box == Box(140, 100, 170, 130) and found.hwnd == 1
+    assert pointer.chrome_ui(CHROME, "subscribe") is None  # only on the page: the page's rungs handle it
+    assert pointer.chrome_ui(CHROME, "load") is None  # inside a word ("Reload") is no answer
+
+
+def test_chrome_ui_reuses_the_snapshot_taken_while_he_talked():
+    pointer, focus = timed(BROWSER)
+    pointer.prefetch(CHROME)
+    assert pointer.chrome_ui(CHROME, "reload").target.name == "Reload"
+    assert focus.generation == 1
+
+
+def test_miss_puts_numbers_on_everything_or_the_grid():
+    pointer, _ = timed(ROW)
+    outcome = pointer.miss(WIN, "frobnicate")
+    assert outcome.method == "numbers" and "don't see" in outcome.detail
+    pointer.hide()
+    empty, _ = timed(())
+    assert empty.miss(WIN, "frobnicate").method == "grid"
+    empty.hide()
 
 
 # --- through the hands --------------------------------------------------------------------------------------------

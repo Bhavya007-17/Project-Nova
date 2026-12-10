@@ -7,7 +7,7 @@ import pytest
 from catalog_fixture import CATALOG
 
 from nova.actions.apps import Outcome
-from nova.actions.chrome import ChromeHands, PageRows
+from nova.actions.chrome import ChromeHands, NotOnPage, PageRows
 from nova.actions.native import ActionError
 from nova.brain.executor import Executor, Pick
 from nova.brain.plan import Plan, Step, step
@@ -180,6 +180,25 @@ def test_close_matches_are_a_question():
     pick = hands(elements=PAGE).resolve(step("page_click", description="thermodynamics homework"), None)
     assert isinstance(pick, Pick) and pick.question == "Click which one?" and len(pick.steps) == 2
     assert {s.get("element") for s in pick.steps} == {"0:3", "0:4"}
+
+
+def test_a_miss_is_not_on_the_page_and_the_model_gets_the_rows():  # fix F4: the ladder's model rung
+    h = hands(elements=PAGE)
+    assert h.missed("purple elephant") is None  # no map yet
+    with pytest.raises(NotOnPage):
+        h.resolve(step("page_click", description="purple elephant"), None)
+    with pytest.raises(ActionError) as empty:
+        hands(elements=()).resolve(step("page_click", description="sign in"), None)
+    assert not isinstance(empty.value, NotOnPage)  # nothing on the page: UI Automation, not the model
+    rows = h.missed("purple elephant")
+    assert [s.element.id for s in rows.scored] == [e.id for e in PAGE]  # the last map, nothing new read
+    assert rows.rows()[2] == "3 link: Thermodynamics HW 5"
+    said = step("page_click", description="the thermo homework")
+    assert h.chosen(said, PAGE[2], sure=True) == step("page_click", description="the thermo homework",
+                                                      element="0:3", label="Thermodynamics HW 5")
+    pick = h.chosen(said, PAGE[2], sure=False)
+    assert isinstance(pick, Pick) and pick.question == "Click “Thermodynamics HW 5”?"
+    assert [s.get("element") for s in pick.steps] == ["0:3"]
 
 
 def test_nothing_like_it():
