@@ -126,6 +126,13 @@ memories aren't shared, this file is.
 - **One line in `_RULES` moves every Tier 1 answer, not only the ones it is for.** The `statement` rule (F3) changed
   keyed requests too: `nova eval` 96.2 → 96.6 %, false actions on negatives 11 → 9 of 111, but past the follow-up gate
   1 → 2 (a verb-first conversation line now autoscrolls). Rerun `nova eval` after any change to the prompt.
+- **Turning other apps down (fix F4): Windows remembers an app's own volume.** A level set through
+  `ISimpleAudioVolume` sticks to the app (its session identifier, the same for every session and process of that
+  exe) and comes back on its next launch: a test left python.exe at 0.01 in the next python process. So what Nova
+  turned down is written to `data/ducked.json` and put back at the next start; a level he moved since is left alone.
+  `CoTaskMemFree` must not go through `OleDLL` (it returns void, read as an HRESULT). The speakers' peak meter reads
+  after the app's volume (0.25 tone: 0.005 at level 0.02, 0.0025 at 0.01), so the speaker threshold scales with
+  `duck_to`. On his laptop: down 26 ms, back 8 ms. `speaker_peak` is None until `refresh_speakers` has run.
 - **A dismissed talk question ends its command without a result.** `Cancelled("dismissed")` goes out as
   `SessionCancelled`; the asker returns None and the brain publishes nothing for a cancelled command, so nothing from
   the old command lands on the clause that dismissed it.

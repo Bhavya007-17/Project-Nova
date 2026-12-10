@@ -116,6 +116,8 @@ class Detector(Protocol):
     def recording_apps(self) -> list[str]: ...
     def refresh_speakers(self) -> None: ...
     def speaker_peak(self) -> float | None: ...
+    def turn_down(self, to: float) -> int: ...
+    def turn_back(self) -> int: ...
     def close(self) -> None: ...
 
 
@@ -159,6 +161,7 @@ class Triggers:
         self._keys = keys
         self._make_detector = detector
         self._detector: Detector | None = None
+        self._down: float | None = None  # other apps play at this share of their volume (a talk session listens)
         self._trace = trace
         self._clock = clock
         self._queue: queue.SimpleQueue[object] = queue.SimpleQueue()
@@ -236,6 +239,7 @@ class Triggers:
         if self._make_detector is not None:
             try:
                 self._detector = self._make_detector()
+                self._turn_back()  # left down by a crash or a killed Nova
             except Exception:  # noqa: BLE001 - Nova still works; the gate just can't see calls / speakers
                 _log.exception("audio detectors unavailable: calls and playing speakers won't be noticed")
         try:
@@ -257,6 +261,7 @@ class Triggers:
                     _log.exception("trigger controller error on %r", item)
         finally:
             if self._detector is not None:
+                self._turn_back()
                 self._detector.close()
 
     def _timeout(self) -> float | None:
@@ -401,13 +406,14 @@ class Triggers:
         self._recording.pop(utterance, None)
 
     def _env(self, utterance: int) -> Env:
-        from .detect import speakers_playing
+        from .detect import PEAK_THRESHOLD, speakers_playing
 
         peaks = self._peaks.pop(utterance, [])
         recording = sorted(set(self._recording.pop(utterance, [])))
+        threshold = PEAK_THRESHOLD * (self._down or 1.0)  # turned down, a video still plays
         return Env(
             self._wake, self._always, self._seen(),
-            mic_busy=", ".join(recording) or None, speakers=speakers_playing(peaks),
+            mic_busy=", ".join(recording) or None, speakers=speakers_playing(peaks, threshold),
             numbers=self._marks_up, scrolling=self._scrolling, task=self._task,
         )
 
@@ -478,12 +484,46 @@ class Triggers:
             bus.publish(PassthroughStopped(effect.why, now))
         elif isinstance(effect, TalkEvent):
             _log.info("talk session %s (%s)", effect.what, effect.why)
+            if effect.what == "opened":
+                self._turn_down()
+            elif effect.what == "closed":
+                self._turn_back()
             bus.publish(TalkChanged(effect.what, effect.why, effect.closes_at, now))
         elif isinstance(effect, Skipped):
             bus.publish(ClausesSkipped(effect.texts, effect.why, now))
         elif isinstance(effect, Steered):
             _log.info("task steered: %s", effect.what)
             bus.publish(TaskSteered(effect.what, now))
+
+    def _turn_down(self) -> None:
+        """His choice after the fix F4 demo, where a video drowned his "stop the video": other apps go down while a
+        talk session listens."""
+        to = self._settings.audio.duck_to
+        if self._detector is None or self._down is not None or to >= 1:
+            return
+        began = time.perf_counter()
+        try:
+            turned = self._detector.turn_down(to)
+        except Exception:  # noqa: BLE001 - the session still opens; the video just stays loud
+            _log.exception("couldn't turn other apps down")
+            return
+        self._down = to if turned else None
+        if turned:
+            _log.info("other apps down to %.0f%% (%d sessions, %.0f ms)", to * 100, turned,
+                      (time.perf_counter() - began) * 1000)
+
+    def _turn_back(self) -> None:
+        if self._detector is None:
+            return
+        began = time.perf_counter()
+        self._down = None
+        try:
+            back = self._detector.turn_back()
+        except Exception:  # noqa: BLE001 - data/ducked.json keeps them for the next start
+            _log.exception("couldn't turn other apps back up")
+            return
+        if back:
+            _log.info("other apps back up (%d sessions, %.0f ms)", back, (time.perf_counter() - began) * 1000)
 
     def _gated(self, effect: Command | Ignored | Woke, now: float) -> None:
         d = effect.decision
