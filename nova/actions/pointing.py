@@ -434,6 +434,12 @@ class Pointer:
         ready = getattr(sight, "ready", None)
         return sight is not None and (ready is None or bool(ready()))
 
+    def vision_on(self) -> bool:
+        """Vision is switched on (``llm.vision``), ready or not: off, a miss says nothing about the GPU."""
+        sight = self.sight
+        on = getattr(sight, "on", None)
+        return sight is not None and (on is None or bool(on()))
+
     def see(self, win: Win, words: str, *, dialog: str = "") -> Found | None:
         """Vision (fix F6), the last rung before numbers: the model looks at ``win`` for ``words`` and answers one
         point. On a control that can be clicked and isn't a password field -> Found (source "vision": a ring's box

@@ -78,7 +78,7 @@ One line each: what, version, why. Ask before adding anything over ~50 MB or a n
 | gemma4:e2b | Arc (Vulkan) | 48.3% | 86.2% | 27.3% | 1095 | 8021 | 751 | 27425 | 0.1 |
 
 ## Vision (fix F6; no new packages, no new download for candidate A)
-- **A: qwen3.5:4b's own vision projector** — the second `FROM` in `ollama show --modelfile qwen3.5:4b` (mmproj, 645 MB, already pulled with the model). llama-server loads it with `--mmproj` when `llm.vision` is on (default); ~0.9 GB more VRAM.
+- **A: qwen3.5:4b's own vision projector** — the second `FROM` in `ollama show --modelfile qwen3.5:4b` (mmproj, 645 MB, already pulled with the model). llama-server loads it with `--mmproj` when `llm.vision` is on (off by default: it scored below the bar); ~0.9 GB more VRAM.
 - Pictures: `mss` grabs (already a dependency), numpy shrinks, `zlib` writes the PNG in memory (`nova/brain/eyes.py`). Nothing goes to disk at runtime.
 - `fixtures/screens/` — his recordings from `nova record-screens` (pictures + UIA truth boxes, git-ignored, never committed); `config/screen_targets.yaml` lists what to click. `nova bench-vision` scores them and writes `fixtures/screens/bench.json` (no words, no pictures).
 - B (MAI-UI-2B GGUF, 1.55 GB) and C are downloaded only if A misses the bar, and only after he says yes.

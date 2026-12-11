@@ -179,7 +179,7 @@ def test_looker_is_not_ready_without_the_gpu_model_or_with_vision_off(tier1):
     from nova.actions.pointing import Blind
 
     look = meaning.looker(tier1)
-    assert not look.ready()
+    assert not look.ready() and look.on() is tier1.llm.vision
     with pytest.raises(Blind, match="show numbers"):
         look("the gear", b"png")
     assert tier1.calls == []

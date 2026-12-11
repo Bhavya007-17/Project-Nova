@@ -78,9 +78,12 @@ class WindowWorld:
 
     def see(self, words: str) -> Row | None:
         """Vision (fix F6): where ``words`` is in the window in front, as a row of its own (number 0), for a first
-        pick that found no row. None: nothing it may click there. Raises Blind when vision can't run."""
+        pick that found no row. None: nothing it may click there, or vision is off. Raises Blind when vision is on
+        but can't run (the model isn't on the GPU)."""
         if not self._pointer.can_see():
-            raise Blind(BLIND)
+            if self._pointer.vision_on():
+                raise Blind(BLIND)
+            return None
         win = self._front()
         found = self._pointer.see(win, words)
         if found is None:

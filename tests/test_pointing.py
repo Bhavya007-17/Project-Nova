@@ -893,3 +893,12 @@ def test_a_model_that_isnt_ready_adds_no_vision_rung():
     assert pointer.locate(WIN, "shuffle", ladder=ladder).method == "numbers"
     assert [n for n, _ in ladder.done().ms] == ["uia", "ocr", "numbers"] and grabbed == []
     pointer.hide()
+
+
+def test_vision_is_on_only_with_a_sight_that_says_so():
+    pointer, _, _, _ = seeing()
+    assert pointer.vision_on()  # a sight with no on(): on
+    pointer.sight.on = lambda: False
+    assert not pointer.vision_on()
+    pointer.sight = None
+    assert not pointer.vision_on() and not pointer.can_see()

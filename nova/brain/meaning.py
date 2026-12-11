@@ -85,8 +85,12 @@ class looker:  # lower case: used like the asker functions, meaning.looker(tier1
     def __init__(self, tier1: _Looks) -> None:
         self._tier1 = tier1
 
+    def on(self) -> bool:
+        """``llm.vision``: off = no look and no word about the GPU (nothing has passed ``nova bench-vision``)."""
+        return self._tier1.llm.vision
+
     def ready(self) -> bool:
-        return self._tier1.llm.vision and self._tier1.ready() is not None
+        return self.on() and self._tier1.ready() is not None
 
     def __call__(self, words: str, picture: bytes) -> tuple[int, int] | None:
         choice = self._tier1.ready() if self._tier1.llm.vision else None

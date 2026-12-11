@@ -37,10 +37,14 @@ class FakePointer:
         return "clicked"
 
     sight_ready = True
+    vision = True
     seen: object = None
 
     def can_see(self):
         return self.sight_ready
+
+    def vision_on(self):
+        return self.vision
 
     def see(self, win, words, *, dialog=""):
         self.looked = (win.hwnd, words)
@@ -274,3 +278,10 @@ def test_see_is_blind_when_vision_cant_run():
     w, _, _ = world(pointer)
     with pytest.raises(Blind, match="show numbers"):
         w.see("the settings gear")
+
+
+def test_see_with_vision_off_finds_nothing_and_says_nothing_about_the_gpu():
+    pointer = FakePointer()
+    pointer.sight_ready = pointer.vision = False
+    w, _, _ = world(pointer)
+    assert w.see("the settings gear") is None
