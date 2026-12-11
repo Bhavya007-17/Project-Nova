@@ -501,6 +501,21 @@ def test_the_model_gets_what_is_left_of_the_budget():
     assert 0.0 < budget < 1.0
 
 
+def test_with_a_look_to_come_the_model_still_gets_time_to_read_the_names():
+    # fix F7: OCR ate the click's second, the model was skipped and a 2.4 s look ran instead of a 0.5 s pick
+    from nova.actions.ladder import PICK_LEAST_S, Ladder
+
+    pointer, _ = timed(ROW)
+    pointer.meaning, pointer.sight = Meaning((2, 0.9)), Eyes()
+    found = pointer.locate(WIN, "the one that loads a file", ladder=Ladder(Ticks(0.3)), budget_s=1.0)
+    assert found.target.name == "Open" and pointer.meaning.budgets == [PICK_LEAST_S] and pointer.sight.calls == []
+
+    pointer, _ = timed(ROW)  # no look to come: what's left, as before (the model skips a pick it can't finish)
+    pointer.meaning = Meaning((2, 0.9))
+    pointer.locate(WIN, "the one that loads a file", ladder=Ladder(Ticks(0.3)), budget_s=1.0)
+    assert pointer.meaning.budgets[0] < 0.4
+
+
 # --- fix F4 rung 2: Chrome's own controls, never the page ---------------------------------------------------------
 
 DOCUMENT = 50030

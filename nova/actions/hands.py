@@ -240,7 +240,8 @@ class WindowsHands:
             rows = chrome.missed(name)
             lines = rows.rows() if rows is not None else []
             try:
-                answer = ask(name, lines, ladder.left(CHROME_S)) if lines else None
+                answer = (ask(name, lines, ladder.pick_time(CHROME_S, look_next=self.pointer.can_see()))
+                          if lines else None)
             except Exception:  # noqa: BLE001 - a model failure is never worse than numbers
                 _log.warning("page pick failed", exc_info=True)
                 answer = None

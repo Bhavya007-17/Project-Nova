@@ -139,6 +139,19 @@ def test_a_paraphrase_goes_to_the_model_with_the_page_rows_and_the_time_left(mon
     assert 1.0 < budget <= 1.5
 
 
+def test_with_a_look_to_come_the_page_pick_still_gets_its_time(monkeypatch):  # fix F7: no pick starved for a look
+    import nova.actions.hands as hands_module
+    from nova.actions.ladder import PICK_LEAST_S
+
+    monkeypatch.setattr(hands_module, "CHROME_S", 0.0)  # the click's budget is spent before the model's rung
+    hands, _, _ = ladder(monkeypatch, answer=(3, 0.9), at=PLAY, point=(500, 500))
+    hands.resolve(Step("ui_click", {"name": "the email preferences"}), None)
+    assert hands.page_meaning.calls[0][2] == PICK_LEAST_S and hands.pointer.sight.calls == []
+    hands, _, _ = ladder(monkeypatch, answer=(3, 0.9))  # no look to come: what's left, as before
+    hands.resolve(Step("ui_click", {"name": "the email preferences"}), None)
+    assert hands.page_meaning.calls[0][2] <= 0.0
+
+
 def test_an_unsure_pick_is_asked_first(monkeypatch):
     hands, _, _ = ladder(monkeypatch, answer=(3, 0.0))
     pick = hands.resolve(Step("ui_click", {"name": "the email preferences"}), None)

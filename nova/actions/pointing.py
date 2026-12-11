@@ -420,7 +420,8 @@ class Pointer:
         if self.meaning is not None:
             ocr = [t for t in everything if t.source == "ocr"]
             with ladder.rung("meaning"):
-                by_meaning = self._by_meaning(win, name, elements, ocr, hits, ladder.left(budget_s))
+                by_meaning = self._by_meaning(win, name, elements, ocr, hits,
+                                              ladder.pick_time(budget_s, look_next=not hits and self.can_see()))
             if by_meaning is not None:
                 return ladder.answer("meaning" if isinstance(by_meaning, Found) else "numbers", by_meaning)
         if not hits and self.can_see():
