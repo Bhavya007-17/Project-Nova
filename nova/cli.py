@@ -44,6 +44,10 @@ def _parser() -> argparse.ArgumentParser:
     record_screens = sub.add_parser("record-screens", help="click ~40 things in your apps once (~5 min) for bench-vision")
     record_screens.add_argument("--list", action="store_true", help="only print the targets; record nothing")
     record_screens.add_argument("--start", type=int, default=1, metavar="N", help="begin at target N (default 1)")
+    bench_vision = sub.add_parser("bench-vision", help="score local vision on the screens record-screens saved")
+    bench_vision.add_argument("--sides", type=int, nargs="+", default=[1024, 1280], metavar="PX",
+                              help="long sides to shrink each picture to (default 1024 1280)")
+    bench_vision.add_argument("--model", help="the model to ask (default llm.gpu_model)")
     say = sub.add_parser("say", help="run a command from text, no mic (the whole brain + real actions)")
     say.add_argument("text")
     say.add_argument("--dry", action="store_true", help="only show the plan; do nothing")
@@ -154,6 +158,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         from . import record_screens
 
         return record_screens.main(start=args.start, list_only=args.list)
+    if command == "bench-vision":
+        from . import bench_vision
+
+        return bench_vision.main(sides=tuple(args.sides), model=args.model)
     if command == "say":
         from . import say
 
