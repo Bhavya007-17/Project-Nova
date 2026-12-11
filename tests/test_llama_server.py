@@ -452,6 +452,9 @@ def both(monkeypatch):
     srv = ThreadingHTTPServer(("127.0.0.1", 0), _Both)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield srv.server_address[1]
+    for thread in threading.enumerate():  # a test's background drop of Ollama's copy lands in that test, not the next
+        if thread.name == "nova-ollama-drop":
+            thread.join(timeout=5.0)
     srv.shutdown()
 
 
