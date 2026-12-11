@@ -239,6 +239,16 @@ def test_vision_on_nothing_clickable_puts_numbers_up(monkeypatch):
     hands.pointer.hide()
 
 
+def test_vision_never_clicks_chromes_own_controls(monkeypatch):  # fix F7: a look clicked Chrome's Gemini button
+    hands, _, _ = ladder(monkeypatch, at=UIA[1], point=(65, 31))  # (65, 25) px: New Tab, above the page
+    assert hands.resolve(Step("ui_click", {"name": "the round play icon"}), None).method == "numbers"
+    assert rungs(hands) == ("numbers", ["page", "chrome_ui", "model", "vision", "numbers"])
+    hands.pointer.hide()
+    hands, _, _ = ladder(monkeypatch, at=UIA[1], point=(65, 31))
+    assert hands.resolve(step("page_click", description="the chill music"), None).method == "numbers"
+    hands.pointer.hide()
+
+
 def test_other_windows_reach_vision_after_meaning(monkeypatch):
     hands, _, _ = ladder(monkeypatch, win=NOTEPAD, front=False, at=PLAY, point=(500, 500),
                          uia=[button(1, "Save", (10, 10, 50, 40))])

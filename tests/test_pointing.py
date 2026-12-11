@@ -902,3 +902,59 @@ def test_vision_is_on_only_with_a_sight_that_says_so():
     assert not pointer.vision_on()
     pointer.sight = None
     assert not pointer.vision_on() and not pointer.can_see()
+
+
+# --- fix F7: a Chromium tree still being built (Spotify, Electron) is asked again while it grows ---------------------
+
+SPOTIFY = Win(hwnd=7, pid=8, tid=9, title="Spotify Premium", cls="Chrome_WidgetWin_1", exe="Spotify.exe", aumids=())
+HALF = ROW + [button(3, "Home", (500, 200, 560, 230))]  # past the cold test (> 3 controls); shuffle not built yet
+ENABLE_SHUFFLE = Element(4, "Enable Shuffle for Rain Radio", BUTTON, (600, 200, 640, 230), frozenset({"invoke"}))
+
+
+class GrowingFocus(FakeFocus):
+    """Each snapshot shows the next tree; the last one stays."""
+
+    def __init__(self, *trees):
+        super().__init__(trees[0])
+        self.trees, self.asked = list(trees), 0
+
+    def snapshot(self, hwnd):
+        self.asked += 1
+        self.generation += 1
+        return list(self.trees[min(self.asked, len(self.trees)) - 1])
+
+
+def growing(*trees):
+    focus = GrowingFocus(*trees)
+    pointer = Pointer(focus, ocr_lines=lambda rect: [], monitor_for=lambda hwnd: MON, frame=lambda hwnd: FRAME,
+                      cold_wait=0.0, sleep=lambda s: None)
+    return pointer, focus
+
+
+def test_a_half_built_chromium_tree_is_asked_again_before_the_next_rungs():
+    from nova.actions.ladder import Ladder
+
+    pointer, focus = growing(HALF, HALF + [ENABLE_SHUFFLE])
+    pointer.sight = Eyes()
+    ladder = Ladder()
+    found = pointer.locate(SPOTIFY, "shuffle", "button", ladder=ladder)
+    assert found.target.source == "uia" and found.target.name == ENABLE_SHUFFLE.name
+    assert ladder.done().answered == "uia" and [n for n, _ in ladder.done().ms] == ["uia"]
+    assert focus.asked == 2 and pointer.sight.calls == []  # no OCR, no model, no look
+
+
+def test_a_chromium_tree_that_stopped_growing_is_trusted_after_one_more_ask():
+    pointer, focus = growing(HALF)
+    assert pointer.locate(SPOTIFY, "shuffle").method == "numbers"  # asked again once: it didn't grow
+    pointer.hide()
+    assert focus.asked == 2
+    pointer.locate(SPOTIFY, "shuffle")
+    pointer.hide()
+    assert focus.asked == 3  # settled: the next miss isn't asked twice
+
+
+def test_other_windows_are_never_asked_twice():
+    pointer, focus = growing(HALF, HALF + [ENABLE_SHUFFLE])
+    assert pointer.locate(WIN, "shuffle").method == "numbers"
+    pointer.hide()
+    assert focus.asked == 1

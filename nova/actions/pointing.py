@@ -38,6 +38,7 @@ VERBS = frozenset(_BUTTONS) | {"hover"}
 SURE = 0.7  # the model's confidence in one row before Nova clicks it without asking (SPEC §7.4)
 MEANING_ASK = 3  # unsure: numbers on at most this many rows
 EARLY_KEEP_S = 3.0  # a prefetched snapshot serves the command's first look this long (partial -> routed command)
+GROW_WAIT_S = 1.0  # fix F7: a Chromium tree still being built (Spotify showed 64 of its 158 controls) is asked again
 
 CHROME_UI_LEAST = 2  # Chrome's own controls (fix F4): a whole word of the name at least, never a few letters inside one
 # (what he called it, the rows one per line, seconds left) -> (row number, confidence), or None: no idea / no model
@@ -129,6 +130,8 @@ class Pointer:
         self._frame = frame
         self._hide_after = hide_after
         self._cold_wait = cold_wait
+        self._settled: set[int] = set()  # Chromium windows whose tree stopped growing (fix F7): trusted from then on
+        self._pages: tuple[int, int, tuple[native.Rect, ...]] | None = None  # Chrome's page areas, last chrome_ui read
         self._lock = threading.RLock()
         self._targets: list[Target] = []  # everything in scope, reading order
         self._marks: list[Mark] = []  # the page on screen
@@ -193,7 +196,25 @@ class Pointer:
     def _snapshot(self, win: Win) -> tuple[list[Target], list[str], list[uitree.Element]]:
         if self._focus is None:
             return [], [], []
-        elements = self._look(win)
+        return self._shape(self._look(win))
+
+    def _grown(self, win: Win, elements: Sequence[uitree.Element], until: float) -> list[uitree.Element] | None:
+        """Fix F7: a Chromium window (Spotify, Electron apps) builds its tree bit by bit after the first ask, so a
+        snapshot past the cold test can still lack most of the window. On a miss, one more ask: the new tree when it
+        has more controls (and there's time left), else None. One that didn't grow is trusted from then on."""
+        if (self._focus is None or not win.cls.startswith(uitree.CHROMIUM) or win.hwnd in self._settled
+                or self._clock() >= until):
+            return None
+        with self._look_lock:
+            fresh = self._focus.snapshot(win.hwnd)
+        if sum(e.clickable for e in fresh) <= sum(e.clickable for e in elements):
+            self._settled.add(win.hwnd)
+            return None
+        _log.info("the window's tree grew: %d -> %d controls", sum(e.clickable for e in elements),
+                  sum(e.clickable for e in fresh))
+        return fresh
+
+    def _shape(self, elements: list[uitree.Element]) -> tuple[list[Target], list[str], list[uitree.Element]]:
         generation = getattr(self._focus, "generation", 0)
         found = [Target(Box(*e.rect), e.name, e.role, "uia", (generation, e.index, e.patterns))
                  for e in elements if e.clickable]
@@ -383,6 +404,10 @@ class Pointer:
         with ladder.rung("uia"):
             uia, self._texts, elements = self._snapshot(win)
             hits = marks.rank(name, uia, role=role, near=near)
+            until = self._clock() + GROW_WAIT_S
+            while not hits and (grown := self._grown(win, elements, until)) is not None:  # fix F7
+                uia, self._texts, elements = self._shape(grown)
+                hits = marks.rank(name, uia, role=role, near=near)
         if len(hits) == 1:
             return ladder.answer("uia", Found(hits[0], win.hwnd, self.dialog_text()))
         everything: list[Target] = []
@@ -421,6 +446,7 @@ class Pointer:
         elements = self._look(win)
         pages = [e.rect for e in elements if e.role == "document"]
         generation = getattr(self._focus, "generation", 0)
+        self._pages = (win.hwnd, generation, tuple(pages))
         said = marks.split_role(name)[0]
         own = [Target(Box(*e.rect), e.name, e.role, "uia", (generation, e.index, e.patterns))
                for e in elements if e.clickable and not _inside(e.rect, pages)]
@@ -440,11 +466,12 @@ class Pointer:
         on = getattr(sight, "on", None)
         return sight is not None and (on is None or bool(on()))
 
-    def see(self, win: Win, words: str, *, dialog: str = "") -> Found | None:
+    def see(self, win: Win, words: str, *, dialog: str = "", page_only: bool = False) -> Found | None:
         """Vision (fix F6), the last rung before numbers: the model looks at ``win`` for ``words`` and answers one
         point. On a control that can be clicked and isn't a password field -> Found (source "vision": a ring's box
         around the point, the control's own name for the risk check). None: no model, no answer, or nothing it may
-        click there: numbers then, never a guess."""
+        click there: numbers then, never a guess. ``page_only`` (Chrome, fix F7): only a point inside the page counts;
+        Chrome's own controls are ``chrome_ui``'s by name, and a look there clicked the wrong one."""
         try:
             spot = self.look(win, words)
         except Blind as error:
@@ -453,6 +480,9 @@ class Pointer:
         if spot is None:
             return None
         point, element, scale = spot
+        if page_only and not _inside((*point, point[0] + 1, point[1] + 1), self._page_areas(win)):
+            _log.info("vision: the point is on Chrome's own controls: numbers instead")
+            return None
         if element is None or not element.clickable or element.secret:
             why = "a password field" if element is not None and element.secret else (
                 element.role or "not a control" if element is not None else "nothing")
@@ -460,6 +490,15 @@ class Pointer:
             return None
         return Found(Target(Box(*eyes.ring_box(point, scale)), element.name, element.role, "vision", None), win.hwnd,
                      dialog)
+
+    def _page_areas(self, win: Win) -> tuple[native.Rect, ...]:
+        """Chrome's page areas (its ``document`` elements): from the read ``chrome_ui`` just took, else a new one."""
+        kept = self._pages
+        if kept is not None and kept[0] == win.hwnd and kept[1] == getattr(self._focus, "generation", 0):
+            return kept[2]
+        if self._focus is None:
+            return ()
+        return tuple(e.rect for e in self._look(win) if e.role == "document")
 
     def look(self, win: Win, words: str) -> tuple[tuple[int, int], uitree.Element | None, float] | None:
         """One look (fix F6): ``win`` clipped to its monitor, shrunk (``eyes.LONG_SIDE``), sent as a PNG held in memory

@@ -225,7 +225,7 @@ class WindowsHands:
         win = self._front()
         if self.pointer.can_see():  # vision (fix F6): the last rung before numbers
             with ladder.rung("vision"):
-                seen = self.pointer.see(win, name)
+                seen = self.pointer.see(win, name, page_only=True)  # fix F7: never Chrome's own controls
             if seen is not None:
                 return ladder.answer("vision", self._located_step(Step("ui_click", {"name": name}), name, seen))
         with ladder.rung("numbers"):
