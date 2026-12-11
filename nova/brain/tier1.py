@@ -275,6 +275,18 @@ class Tier1:
             return None
         return choice
 
+    def look(self, words: str, picture: bytes, choice: Choice, timeout: float) -> Reply:
+        """Vision (fix F6): where ``words`` is in ``picture`` (the window in front, a PNG held in memory), answered by
+        ``choice``'s model and its projector on llama-server. LLMError when it can't look (vision off, no projector,
+        the CPU, Ollama), or in time."""
+        look = getattr(self._client, "look", None)
+        if look is None:
+            raise LLMError("Vision needs llama-server.")
+        reply = look(choice.model, words, picture, options=self._options(choice),
+                     keep_alive=self._settings().keep_alive, timeout=timeout)
+        self._governor.used()
+        return reply
+
     def pick(self, goal: str, rows: Sequence[str], *, did: Sequence[str] = (), front: str | None = None,
              title: str | None = None, done: bool = True, choice: Choice | None = None) -> Thought:
         """One step of a task (Stage 07d, ``nova.brain.task``): the goal, the steps done so far and the window's rows

@@ -38,8 +38,11 @@ PAGE = (PageElement("0:1", "link", "40 hours of rain sounds", section="Results")
 
 
 class FakeFocus:
-    def __init__(self, elements):
-        self.elements, self.generation = list(elements), 0
+    def __init__(self, elements, at=None):
+        self.elements, self.generation, self.at = list(elements), 0, at
+
+    def element_at(self, x, y, timeout=0.4):
+        return self.at
 
     def snapshot(self, hwnd):
         self.generation += 1
@@ -74,10 +77,29 @@ class PageMeaning:
         return self.answer
 
 
-def ladder(monkeypatch, *, page=PAGE, uia=UIA, win=CHROME_WIN, front=True, answer=None):
+class Eyes:
+    def __init__(self, point):
+        self.point, self.calls = point, []
+
+    def __call__(self, words, picture):
+        self.calls.append(words)
+        return self.point
+
+
+def _grab(rect):
+    from nova.actions.screen import Shot
+
+    width, height = rect[2] - rect[0], rect[3] - rect[1]
+    return Shot(rect[0], rect[1], width, height, bytes(width * height * 4))
+
+
+def ladder(monkeypatch, *, page=PAGE, uia=UIA, win=CHROME_WIN, front=True, answer=None, at=None, point=None):
+    """``point``: vision (fix F6) answers it, and UI Automation finds ``at`` there."""
     monkeypatch.setattr(WindowsHands, "_front", staticmethod(lambda: win))
-    focus = FakeFocus(uia)
-    pointer = Pointer(focus, ocr_lines=lambda rect: [], monitor_for=lambda hwnd: MON, frame=lambda hwnd: FRAME)
+    focus = FakeFocus(uia, at)
+    pointer = Pointer(focus, ocr_lines=lambda rect: [], monitor_for=lambda hwnd: MON, frame=lambda hwnd: FRAME,
+                      grab=_grab, sleep=lambda s: None)
+    pointer.sight = Eyes(point) if point is not None else None
     chrome = FakeChrome(page, front)
     hands = WindowsHands(lambda: None, focus=focus, nova=object(), chrome=ChromeHands(chrome), pointer=pointer)
     hands.page_meaning = PageMeaning(answer)
@@ -181,3 +203,44 @@ def test_the_click_lands_on_what_chrome_ui_found(monkeypatch):
     hands, _, _ = ladder(monkeypatch)
     resolved = hands.resolve(Step("ui_click", {"name": "reload"}), None)
     assert hands._found.target.box == Box(10, 50, 40, 80) and resolved.get("located") == 1
+
+
+# --- fix F6: vision is the last rung before numbers ---------------------------------------------------------------
+
+PLAY = button(-1, "Play", (480, 380, 520, 420))
+
+
+def test_vision_answers_after_the_model_found_no_row(monkeypatch):
+    hands, _, _ = ladder(monkeypatch, at=PLAY, point=(500, 500))
+    resolved = hands.resolve(Step("ui_click", {"name": "the round play icon"}), None)
+    assert resolved.action == "ui_click" and resolved.get("label") == "Play"  # risk.py reads the control's own name
+    assert rungs(hands) == ("vision", ["page", "chrome_ui", "model", "vision"])
+    assert hands.pointer.sight.calls == ["the round play icon"]
+
+
+def test_a_page_click_that_misses_reaches_vision_too(monkeypatch):
+    hands, _, _ = ladder(monkeypatch, at=PLAY, point=(500, 500))
+    resolved = hands.resolve(step("page_click", description="the chill music"), None)
+    assert resolved.action == "ui_click" and rungs(hands) == ("vision", ["page", "model", "vision"])
+
+
+def test_a_name_on_the_page_or_a_model_answer_never_looks(monkeypatch):
+    hands, _, _ = ladder(monkeypatch, at=PLAY, point=(500, 500))
+    hands.resolve(Step("ui_click", {"name": "forty hours"}), None)
+    hands, _, _ = ladder(monkeypatch, at=PLAY, point=(500, 500), answer=(3, 0.9))
+    hands.resolve(Step("ui_click", {"name": "the email preferences"}), None)
+    assert hands.pointer.sight.calls == []
+
+
+def test_vision_on_nothing_clickable_puts_numbers_up(monkeypatch):
+    hands, _, _ = ladder(monkeypatch, at=None, point=(500, 500))
+    assert hands.resolve(Step("ui_click", {"name": "the round play icon"}), None).method == "numbers"
+    assert rungs(hands) == ("numbers", ["page", "chrome_ui", "model", "vision", "numbers"])
+    hands.pointer.hide()
+
+
+def test_other_windows_reach_vision_after_meaning(monkeypatch):
+    hands, _, _ = ladder(monkeypatch, win=NOTEPAD, front=False, at=PLAY, point=(500, 500),
+                         uia=[button(1, "Save", (10, 10, 50, 40))])
+    assert hands.resolve(Step("ui_click", {"name": "the round play icon"}), None).get("label") == "Play"
+    assert rungs(hands) == ("vision", ["uia", "ocr", "vision"])

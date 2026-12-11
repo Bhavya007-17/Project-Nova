@@ -124,6 +124,7 @@ class World(Protocol):
     def show(self, row: Row | None, caption: str) -> Box | None: ...  # ring the row where it is now; its box
     def hide(self) -> None: ...
     def cursor(self) -> tuple[int, int] | None: ...  # the mouse, in the rows' pixels
+    def see(self, words: str) -> Row | None: ...  # vision (fix F6): the spot as a row; raises ActionError (Blind)
 
 
 class Steer:
@@ -360,6 +361,13 @@ class Loop:
                 again = self._choose(goal, view, run, scene, done=False)
                 if again is not None and not again.done and not again.ask:
                     choice = again
+            spot: Row | None = None
+            if not run.did and (choice is None or choice.ask):  # the first pick found no row: vision looks (fix F6)
+                spot, blind = self._see(goal)
+                if spot is not None:
+                    choice = Choice(row=spot.number)
+                elif blind and point:
+                    return run.end("failed", blind)
             if choice is None:
                 return run.end("failed", GIVE_UP)
             if choice.done:
@@ -368,7 +376,7 @@ class Loop:
                 return run.end("asked", choice.ask)
             if self._over(run):
                 return run.limit()
-            row = by_number(view.rows, choice.row) if choice.row is not None else None
+            row = spot or (by_number(view.rows, choice.row) if choice.row is not None else None)
             if choice.row is not None and row is None:
                 return run.end("failed", GIVE_UP)
             name = label(row, choice)
@@ -381,7 +389,7 @@ class Loop:
                 self._progress(name, len(run.did) + 1)
                 if point:
                     self._world.show(row, name)
-                    return run.end("done", f"There: “{_cut(row.target.name)}”" if row is not None else name)
+                    return run.end("done", _there(row, name))
                 seen = self._guide(run, view, scene, row, name)
                 if seen.what == "stopped":
                     return run.stopped()
@@ -446,6 +454,19 @@ class Loop:
             choice = None
         run.pick_ms.append((self._clock() - asked_at) * 1000)
         return choice
+
+    def _see(self, goal: str) -> tuple[Row | None, str]:
+        """Vision on the goal (fix F6): (the spot, "") or (None, why it couldn't look; "" = it looked, saw nothing)."""
+        see = getattr(self._world, "see", None)
+        if see is None:
+            return None, ""
+        try:
+            return see(goal), ""
+        except ActionError as error:  # Blind: no model on the GPU to look with
+            return None, str(error)
+        except Exception:  # noqa: BLE001 - vision failing ends nothing: the task goes on as before
+            _log.warning("task vision failed", exc_info=True)
+            return None, ""
 
     def _over(self, run: _Run) -> bool:
         limit = GUIDE_MAX_S if run.guided else self._max_s
@@ -521,6 +542,13 @@ class Loop:
             if now == last or not self._changed(last, now):
                 return
             last = now
+
+
+def _there(row: Row | None, name: str) -> str:
+    """"where is X": what the ring is on."""
+    if row is None:
+        return name
+    return f"There: “{_cut(row.target.name)}”" if row.target.name else "There"
 
 
 def _count(did: Sequence[str]) -> str:

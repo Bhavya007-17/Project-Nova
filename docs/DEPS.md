@@ -77,6 +77,34 @@ One line each: what, version, why. Ask before adding anything over ~50 MB or a n
 | qwen3.5:2b-q4_K_M | Arc (Vulkan) | 65.5% | 89.7% | 18.2% | 865 | 1130 | 555 | 10011 | 1.3 |
 | gemma4:e2b | Arc (Vulkan) | 48.3% | 86.2% | 27.3% | 1095 | 8021 | 751 | 27425 | 0.1 |
 
+## Vision (fix F6; no new packages, no new download for candidate A)
+- **A: qwen3.5:4b's own vision projector** — the second `FROM` in `ollama show --modelfile qwen3.5:4b` (mmproj, 645 MB, already pulled with the model). llama-server loads it with `--mmproj` when `llm.vision` is on (off by default: it scored below the bar); ~0.9 GB more VRAM.
+- Pictures: `mss` grabs (already a dependency), numpy shrinks, `zlib` writes the PNG in memory (`nova/brain/eyes.py`). Nothing goes to disk at runtime.
+- `fixtures/screens/` — his recordings from `nova record-screens` (pictures + UIA truth boxes, git-ignored, never committed); `config/screen_targets.yaml` lists what to click. `nova bench-vision` scores them and writes `fixtures/screens/bench.json` (no words, no pictures).
+- B (MAI-UI-2B GGUF, 1.55 GB) and C are downloaded only if A misses the bar, and only after he says yes. He said yes to B on 2026-12-11.
+- `nova bench-vision` on A (2026-12-11, RTX laptop GPU, 40 pictures of his screens; 18 truths are his own clicks, 22 were placed on his live windows and checked against the UIA box under them). Bar: >= 85 % hits, p95 <= 1.5 s.
+
+  | side | hits | no-name hits | p50 ms | p95 ms | tokens | verdict |
+  |---|---|---|---|---|---|---|
+  | 1024 | 27/40 (67.5 %) | 8/13 | 1111 | 1313 | 696 | fail (hits) |
+  | 1280 | 28/40 (70.0 %) | 7/13 | 1453 | 1751 | 1015 | fail (hits, p95) |
+
+  Cold: ready + first look 7.1 s. VRAM 3.76 GB with the projector (the governor counts 3.96 GB). Misses cluster on Chrome's toolbar (0-1/3) and Spotify (2-3/7, several 1000+ px off); near misses with a UIA box landed on the next control over (a wrong click). Three without a box were 26-33 logical px off, against the 24 px allowed: counting them as hits it is still 77.5 % at best.
+- B on the same 40 pictures (2026-12-11): MAI-UI-2B Q4_K_M + mmproj-Q8_0 from `mradermacher/MAI-UI-2B-GGUF` (Apache-2.0, base `Tongyi-MAI/MAI-UI-2B`; sha256 b94cb301... and abeaacca...), on its own llama-server from Ollama's build with the CUDA path. Prompt: MAI-UI's own grounding prompt (Tongyi-MAI/MAI-UI `evaluation/grounding/models/MAI_UI.py`). "think" lets it reason first; "direct" prefills the answer up to the coordinate. Points read as 0-1000 units (reading them as pixels hit almost nothing). VRAM 2.2-2.4 GB on its own, ready in ~3 s.
+
+  | side | ask | hits | no-name hits | p50 ms | p95 ms | verdict |
+  |---|---|---|---|---|---|---|
+  | 1024 | direct | 26/40 (65.0 %) | 5/13 | 499 | 584 | fail (hits) |
+  | 1280 | direct | 30/40 (75.0 %) | 8/13 | 714 | 857 | fail (hits) |
+  | 1536 | direct | 28/40 (70.0 %) | 7/13 | 1050 | 1352 | fail (hits) |
+  | 1024 | think | 25/40 (62.5 %) | 5/13 | 786 | 899 | fail (hits) |
+  | 1280 | think | 29/40 (72.5 %) | 8/13 | 1015 | 1221 | fail (hits) |
+  | 1536 | think | 30/40 (75.0 %) | 7/13 | 1338 | 1495 | fail (hits) |
+
+  With `--image-min-tokens 1024` (llama-server's advice for Qwen-VL grounding) it did no better: 27-28/40. Spotify stays 1-2/7 and Chrome's toolbar 1-2/3, as with A.
+- C (`qwen3.5:9b` + projector in place of the 4B) is not on the laptop and does not fit: 9B weights plus the ~0.9 GB projector come to about 6.5 GB or more, against ~5.9 GB usable (8 GB card, ~1.3 GB taken by the desktop, `headroom_gb` 1.0). That is an estimate; it was not downloaded.
+- Verdict (F6 rule: the first of A, B, C with >= 85 % and p95 <= 1.5 s): none passes. On 2026-12-11 he chose to turn vision on anyway, accepting about 75 %, so A ships at 1024 px, on by default (`llm.vision: true`, `eyes.LONG_SIDE` 1024; 1280 px breaks the 1.5 s budget). Why A and not B: step 1c only looks when steps 1-1b found no row, which mostly means a control with no UIA name. On those 13, A at 1024 and B at its best both hit 8. B's higher total comes from named controls that the UIA rungs click before vision looks. A is one model with its projector: no second server, and ~1.4 GB less VRAM than the planner plus MAI-UI-2B. The cost: the projector loads with the planner every time (~0.9 GB), and about a third of looks point at the wrong spot, so the ring, the UIA check at the point, the password rule and the risk check all stay. The MAI-UI files sit unused in `models/mai-ui-2b/` (git-ignored; delete them to get the 1.55 GB back).
+
 ## Outside Python (already on this laptop)
 - **uv** ≥ 0.12 recommended — 0.11 makes venvs whose `pythonw.exe` is a console exe (uv #19226); `nova doctor` checks this. The first `uv` on PATH here is a pip install (Python 3.11 Scripts); a second 0.11.19 sits in `~/.local/bin`.
 - **Ollama** 0.30.10–0.40.19 — model store and fallback LLM runtime (Stage 05). Since fix F1 Nova reads the store from disk and needs neither the app nor `ollama serve` running. Only local tags are allowed; `*-cloud` tags never.

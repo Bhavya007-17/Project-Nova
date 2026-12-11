@@ -821,3 +821,26 @@ def test_think_takes_a_shorter_timeout():
     t.think("click on the rain one", Seen("Google Chrome"), page=["1 link: Rain sounds"], timeout=0.9)
     t.think("click on the rain one", Seen("Google Chrome"), page=["1 link: Rain sounds"], timeout=60.0)
     assert [c[3]["timeout"] for c in requests(client)] == [0.9, 6.0]  # never longer than the setting
+
+
+# --- fix F6: one look at a picture -----------------------------------------------------------------------------------
+
+class Seeing(FakeOllama):
+    def look(self, model, words, picture, **kw):
+        self.calls.append(("look", model, words, kw))
+        return Reply('{"point_2d": [10, 20]}', 900.0, prompt_tokens=980)
+
+
+def test_look_asks_the_chosen_model_with_its_options_and_counts_as_use():
+    client, governor = Seeing(), FakeGovernor()
+    t1 = tier1(client, governor)
+    reply = t1.look("the gear", b"png", Choice("qwen3.5:4b", "gpu"), 3.0)
+    assert reply.text == '{"point_2d": [10, 20]}'
+    (_, model, words, kw), = [c for c in client.calls if c[0] == "look"]
+    assert (model, words, kw["timeout"], kw["keep_alive"]) == ("qwen3.5:4b", "the gear", 3.0, "5m")
+    assert kw["options"]["num_gpu"] > 0 and governor.used_count == 1
+
+
+def test_look_needs_a_client_that_can_see():
+    with pytest.raises(LLMError, match="llama-server"):
+        tier1(FakeOllama()).look("the gear", b"png", Choice("qwen3.5:4b", "gpu"), 3.0)

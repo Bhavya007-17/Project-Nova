@@ -17,7 +17,8 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from ..events import MarksHidden, MarksShown
+from ..brain import eyes
+from ..events import GuideHidden, GuideRing, MarksHidden, MarksShown
 from . import marks, native, screen, uitree
 from . import rows as rows_
 from .apps import Outcome
@@ -41,6 +42,15 @@ EARLY_KEEP_S = 3.0  # a prefetched snapshot serves the command's first look this
 CHROME_UI_LEAST = 2  # Chrome's own controls (fix F4): a whole word of the name at least, never a few letters inside one
 # (what he called it, the rows one per line, seconds left) -> (row number, confidence), or None: no idea / no model
 Meaning = Callable[[str, Sequence[str], float], "tuple[int, float] | None"]
+# Vision (fix F6): (what he called it, the window in front as a PNG) -> one point in 0..1000 units of the picture, or
+# None (no answer). Raises Blind when it can't look at all (no model on the GPU, vision off).
+Sight = Callable[[str, bytes], "tuple[int, int] | None"]
+RING_S = 0.3  # a vision click rings its spot this long first: he sees where it's going
+BLIND = "Vision needs the GPU: say “show numbers”."
+
+
+class Blind(ActionError):
+    """Vision can't look now (the model isn't on the GPU, or ``llm.vision`` is off). Numbers still can."""
 
 
 @dataclass(frozen=True)
@@ -106,7 +116,9 @@ class Pointer:
                  monitor_for: Callable[[int], native.Monitor] = _monitor_for,
                  frame: Callable[[int], native.Rect] = native.frame_rect,
                  hide_after: float = HIDE_AFTER_S, cold_wait: float = uitree.COLD_WAIT_S,
-                 clock: Callable[[], float] = time.perf_counter) -> None:
+                 clock: Callable[[], float] = time.perf_counter,
+                 grab: Callable[[native.Rect], screen.Shot] = screen.grab,
+                 sleep: Callable[[float], None] = time.sleep) -> None:
         self._focus = focus  # uia.FocusReader: snapshot / act / generation
         self._clock = clock
         self._look_lock = threading.Lock()  # one snapshot at a time: a prefetch never lands after a command's own
@@ -129,6 +141,9 @@ class Pointer:
         self._timer: threading.Timer | None = None
         self._showing = 0  # bumps with every showing: a stale timer must not hide a newer one
         self.meaning: Meaning | None = None  # click by meaning (Stage 07d): set once Tier 1 exists
+        self.sight: Sight | None = None  # vision (fix F6): set once Tier 1 exists, with llm.vision on
+        self._grab = grab
+        self._sleep = sleep
 
     # --- what's showing ---------------------------------------------------------------------------------------
 
@@ -308,11 +323,9 @@ class Pointer:
             hwnd: int | None = None) -> Outcome:
         """Click / hover ``target``: Invoke when its UIA snapshot is still current and it's a plain click, else a
         real click at its centre. A real click that changes nothing on screen is a failure."""
-        x, y = target.box.centre
         said = _said(target, number)
-        if verb == "hover":
-            native.hover_at(x, y)
-            return Outcome(f"Pointing at {said}", "hover")
+        if target.source == "vision" and hwnd:
+            return self._ringed(target, hwnd, lambda: self._act_at(target, verb, said, hwnd))
         if verb == "click" and target.source == "uia" and isinstance(target.ref, tuple) and self._focus is not None:
             generation, index, patterns = target.ref
             if generation == getattr(self._focus, "generation", -1) and patterns:
@@ -321,12 +334,35 @@ class Pointer:
                     return Outcome(f"Clicked {said}", "invoke")
                 if method:
                     return Outcome(f"Clicked {said}", method)
+        return self._act_at(target, verb, said, hwnd)
+
+    def _act_at(self, target: Target, verb: str, said: str, hwnd: int | None) -> Outcome:
+        """A real click (or hover) at ``target``'s centre; one that changes nothing on screen is a failure."""
+        x, y = target.box.centre
+        if verb == "hover":
+            native.hover_at(x, y)
+            return Outcome(f"Pointing at {said}", "hover")
         button, count = _BUTTONS[verb]
         area = _around(target.box, self._frame(hwnd) if hwnd else None)
         moved = self._watch(area, lambda: native.click_at(x, y, button, count))
         if not moved:
             raise ActionError(f"I clicked {said} but nothing changed.")
         return Outcome(f"{_DONE[verb]} {said}", f"{verb}-click")
+
+    def _ringed(self, target: Target, hwnd: int, act: Callable[[], Outcome]) -> Outcome:
+        """Vision's click (fix F6): the ring on the spot for ``RING_S`` first, then ``act``; the ring goes after."""
+        try:
+            monitor = self._monitor_for(hwnd)
+        except ActionError:
+            return act()
+        box = target.box
+        self._publish(GuideRing(monitor.device, monitor.rect, (box.left, box.top, box.right, box.bottom),
+                                _cut(target.name)))
+        try:
+            self._sleep(RING_S)
+            return act()
+        finally:
+            self._publish(GuideHidden("vision"))
 
     @staticmethod
     def _watch(rect: native.Rect, act: Callable[[], None]) -> bool:
@@ -340,8 +376,9 @@ class Pointer:
                budget_s: float = APP_S) -> Found | Outcome:
         """One match → Found. Several, or none: the model reads the window's rows (``meaning``, Stage 07d) — one row
         it is sure of → Found; unsure → numbers on its row and the tied ones. Without an answer: several → numbers on
-        those ("Which one?"); none → numbers on everything, or the grid when there is nothing at all. Each rung is
-        timed on ``ladder`` (fix F4); the model gets what is left of ``budget_s``."""
+        those ("Which one?"); none → vision (fix F6, ``see``) when the model is ready, then numbers on everything, or the
+        grid when there is nothing at all. Each rung is timed on ``ladder`` (fix F4); the model gets what is left of
+        ``budget_s``; vision has its own cap (``meaning.LOOK_S``)."""
         ladder = ladder or Ladder(self._clock)
         with ladder.rung("uia"):
             uia, self._texts, elements = self._snapshot(win)
@@ -361,6 +398,11 @@ class Pointer:
                 by_meaning = self._by_meaning(win, name, elements, ocr, hits, ladder.left(budget_s))
             if by_meaning is not None:
                 return ladder.answer("meaning" if isinstance(by_meaning, Found) else "numbers", by_meaning)
+        if not hits and self.can_see():
+            with ladder.rung("vision"):
+                seen = self.see(win, _words(name, role), dialog=self.dialog_text())
+            if seen is not None:
+                return ladder.answer("vision", seen)
         with ladder.rung("numbers"):
             if hits:
                 shown = self.show(win, targets=hits, note="Which one? Say its number")
@@ -384,6 +426,68 @@ class Pointer:
                for e in elements if e.clickable and not _inside(e.rect, pages)]
         hits = marks.rank(name, [t for t in own if marks.name_score(said, t.name) >= CHROME_UI_LEAST], role=role)
         return Found(hits[0], win.hwnd, "") if len(hits) == 1 else None
+
+    def can_see(self) -> bool:
+        """Vision may run now (fix F6): a model is set and ready (vision on, the model loaded on the GPU). Not ready:
+        the ladder goes to numbers without a vision rung."""
+        sight = self.sight
+        ready = getattr(sight, "ready", None)
+        return sight is not None and (ready is None or bool(ready()))
+
+    def vision_on(self) -> bool:
+        """Vision is switched on (``llm.vision``), ready or not: off, a miss says nothing about the GPU."""
+        sight = self.sight
+        on = getattr(sight, "on", None)
+        return sight is not None and (on is None or bool(on()))
+
+    def see(self, win: Win, words: str, *, dialog: str = "") -> Found | None:
+        """Vision (fix F6), the last rung before numbers: the model looks at ``win`` for ``words`` and answers one
+        point. On a control that can be clicked and isn't a password field -> Found (source "vision": a ring's box
+        around the point, the control's own name for the risk check). None: no model, no answer, or nothing it may
+        click there: numbers then, never a guess."""
+        try:
+            spot = self.look(win, words)
+        except Blind as error:
+            _log.info("vision: %s", error)
+            return None
+        if spot is None:
+            return None
+        point, element, scale = spot
+        if element is None or not element.clickable or element.secret:
+            why = "a password field" if element is not None and element.secret else (
+                element.role or "not a control" if element is not None else "nothing")
+            _log.info("vision: the point is on %s: numbers instead", why)
+            return None
+        return Found(Target(Box(*eyes.ring_box(point, scale)), element.name, element.role, "vision", None), win.hwnd,
+                     dialog)
+
+    def look(self, win: Win, words: str) -> tuple[tuple[int, int], uitree.Element | None, float] | None:
+        """One look (fix F6): ``win`` clipped to its monitor, shrunk (``eyes.LONG_SIDE``), sent as a PNG held in memory
+        only; its answer mapped back to the screen pixel, and what UI Automation finds there. None: no answer.
+        Raises Blind when there's no model to look with."""
+        sight = self.sight
+        if sight is None:
+            raise Blind("Vision is off.")
+        try:
+            monitor = self._monitor_for(win.hwnd)
+            shot = self._grab(clip(self._frame(win.hwnd), monitor.rect))
+        except (ActionError, OSError):
+            _log.info("vision: the window can't be read", exc_info=True)
+            return None
+        picture = eyes.png(eyes.resize(eyes.rgb_of(shot.bgra, shot.width, shot.height)))
+        try:
+            answer = sight(words, picture)
+        except Blind:
+            raise
+        except Exception:  # noqa: BLE001 - a model failure is never worse than numbers
+            _log.warning("vision failed", exc_info=True)
+            return None
+        if answer is None:
+            return None
+        point = eyes.to_screen(answer, (shot.left, shot.top, shot.left + shot.width, shot.top + shot.height))
+        element_at = getattr(self._focus, "element_at", None)
+        element = element_at(*point) if element_at is not None else None
+        return point, element, monitor.dpi / 96
 
     def miss(self, win: Win, name: str) -> Outcome:
         """Nothing named ``name``: numbers on everything in the window, or the grid when nothing shows at all."""
@@ -499,6 +603,11 @@ def _said(target: Target, number: int | None) -> str:
 def _inside(rect: native.Rect, areas: Sequence[native.Rect]) -> bool:
     x, y = (rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2
     return any(a[0] <= x < a[2] and a[1] <= y < a[3] for a in areas)
+
+
+def _words(name: str, role: str) -> str:
+    """What the model looks for: "shuffle" + "button" -> "shuffle button" (the role helps it pick the icon)."""
+    return f"{name} {role}" if role and role not in name.lower().split() else name
 
 
 def _cut(text: str, limit: int = 28) -> str:

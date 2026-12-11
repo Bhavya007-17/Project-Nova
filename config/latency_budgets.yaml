@@ -12,6 +12,7 @@ budgets:
   session tier 1 CPU: 2500      # SPEC names no CPU budget in a session: the CPU fallback's
   click: 1500                   # a click in Chrome, the whole ladder (page map -> Chrome's controls -> model)
   native click: 1000            # a click by name answered by UI Automation / OCR
+  click rung vision: 1500       # fix F6: one look (window grab + shrink + the model's point + UIA there), GPU only
   # per hop, not from speech
   dictation segment: 1000       # the pause -> the text lands
   task pick (by meaning): 1500  # GPU (3 s on CPU; the row doesn't split by device)

@@ -9,7 +9,7 @@ from nova.actions import native
 from nova.actions.hands import WindowsHands
 from nova.actions.marks import Box, Target, grid_cells, grid_zoom
 from nova.actions.native import ActionError, Monitor, Win
-from nova.actions.pointing import Pointer, clip, verb_for
+from nova.actions.pointing import Blind, Pointer, clip, verb_for
 from nova.actions.uitree import Element
 from nova.brain.plan import Step
 from nova.events import MarksHidden, MarksShown
@@ -752,3 +752,153 @@ def test_no_prefetch_once_a_command_runs():
     pointer, focus, _ = early()
     assert pointer.prefetch(WIN, idle=lambda: False) is False
     assert focus.generation == 0
+
+
+# --- fix F6: vision, the last rung before numbers ------------------------------------------------------------------
+
+EDIT = 50004
+
+
+class Eyes:
+    """A fake model: ``point`` in 0..1000 units of the picture it was shown, or ``error``."""
+
+    def __init__(self, point=(500, 500), error=None):
+        self.point, self.error, self.calls = point, error, []
+
+    def __call__(self, words, picture):
+        self.calls.append((words, picture[:8]))
+        if self.error:
+            raise self.error
+        return self.point
+
+
+class AtFocus(FakeFocus):
+    def __init__(self, elements=(), at=None):
+        super().__init__(elements)
+        self.at, self.asked = at, []
+
+    def element_at(self, x, y, timeout=0.4):
+        self.asked.append((x, y))
+        return self.at
+
+
+SHUFFLE = Element(-1, "Shuffle", BUTTON, (480, 380, 520, 420), frozenset({"toggle"}))
+
+
+def seeing(at=SHUFFLE, point=(500, 500), elements=ROW, frame=FRAME, error=None):
+    """FRAME is 800 x 600 at (100, 100): (500, 500) units is the pixel (500, 400)."""
+    events, grabbed = [], []
+
+    def grab(rect):
+        from nova.actions.screen import Shot
+
+        grabbed.append(rect)
+        width, height = rect[2] - rect[0], rect[3] - rect[1]
+        return Shot(rect[0], rect[1], width, height, bytes(width * height * 4))
+
+    focus = AtFocus(elements, at)
+    pointer = Pointer(focus, events.append, ocr_lines=lambda rect: [], monitor_for=lambda hwnd: MON,
+                      frame=lambda hwnd: frame, grab=grab, sleep=lambda s: events.append(("slept", s)))
+    pointer.sight = Eyes(point, error)
+    return pointer, focus, events, grabbed
+
+
+def test_vision_runs_last_and_finds_the_control_at_its_point():
+    from nova.actions.ladder import Ladder
+
+    pointer, focus, events, grabbed = seeing()
+    ladder = Ladder()
+    found = pointer.locate(WIN, "shuffle", "button", ladder=ladder)
+    assert found.target.source == "vision" and found.target.name == "Shuffle"  # its own name: risk.py reads it
+    assert found.target.box.centre == (500, 400) and found.hwnd == WIN.hwnd
+    assert grabbed == [FRAME] and focus.asked == [(500, 400)]
+    assert pointer.sight.calls[0] == ("shuffle button", b"\x89PNG\r\n\x1a\n")
+    assert ladder.done().answered == "vision" and [n for n, _ in ladder.done().ms] == ["uia", "ocr", "vision"]
+    assert shown(events) == []
+
+
+def test_vision_comes_after_the_model_and_never_before_a_name():
+    pointer, _, _, _ = seeing()
+    assert pointer.locate(WIN, "open").target.source == "uia"  # a name matched: no picture taken
+    pointer.meaning = Meaning((2, 0.9))
+    assert pointer.locate(WIN, "the one that loads a file").target.name == "Open"  # meaning answered
+    assert pointer.sight.calls == []
+
+
+def test_several_matches_ask_which_one_without_vision():
+    two = [button(0, "Save", (200, 200, 260, 230)), button(1, "Save", (200, 400, 260, 430))]
+    pointer, _, _, _ = seeing(elements=two)
+    assert pointer.locate(WIN, "save").method == "numbers" and pointer.sight.calls == []
+    pointer.hide()
+
+
+@pytest.mark.parametrize("at", [
+    None,  # nothing there
+    text(-1, "Now playing"),  # text: not a control
+    Element(-1, "", EDIT, (480, 380, 520, 420), frozenset({"focusable"}), secret=True),  # a password field
+])
+def test_a_point_on_nothing_clickable_or_a_password_field_shows_numbers(at):
+    from nova.actions.ladder import Ladder
+
+    pointer, _, events, _ = seeing(at=at)
+    ladder = Ladder()
+    assert pointer.locate(WIN, "shuffle", ladder=ladder).method == "numbers"
+    assert [n for n, _ in ladder.done().ms] == ["uia", "ocr", "vision", "numbers"]
+    assert len(shown(events)[-1].tags) == 3
+    pointer.hide()
+
+
+@pytest.mark.parametrize("point, error", [(None, None), ((1, 1), RuntimeError("model gone")),
+                                          ((1, 1), Blind("Vision needs the GPU"))])
+def test_no_answer_or_no_model_shows_numbers(point, error):
+    pointer, focus, _, _ = seeing(point=point, error=error)
+    assert pointer.locate(WIN, "shuffle").method == "numbers" and focus.asked == []
+    pointer.hide()
+
+
+def test_only_the_window_is_seen_clipped_to_its_monitor():
+    pointer, focus, _, grabbed = seeing(frame=(-200, 100, 600, 700))  # hanging off the left edge
+    pointer.locate(WIN, "shuffle")
+    assert grabbed == [(0, 100, 600, 700)]
+    assert focus.asked == [(300, 400)]  # (500, 500) units of what was seen
+
+
+def test_a_vision_click_rings_the_spot_first_then_clicks_it(mouse):
+    from nova.events import GuideHidden, GuideRing
+
+    pointer, _, events, _ = seeing()
+    found = pointer.locate(WIN, "shuffle")
+    outcome = pointer.act(found.target, hwnd=WIN.hwnd)
+    ring = next(e for e in events if isinstance(e, GuideRing))
+    assert events.index(ring) < events.index(("slept", 0.3))
+    assert ring.box == (476, 376, 524, 424) and ring.monitor == MON.rect
+    assert mouse["clicks"] == [(500, 400, "left", 1)] and outcome.method == "click-click"
+    assert isinstance(events[-1], GuideHidden)
+
+
+def test_a_vision_click_that_changes_nothing_fails(mouse):
+    pointer, _, _, _ = seeing()
+    mouse["moved"] = False
+    found = pointer.locate(WIN, "shuffle")
+    with pytest.raises(ActionError, match="nothing changed"):
+        pointer.act(found.target, hwnd=WIN.hwnd)
+
+
+def test_a_model_that_isnt_ready_adds_no_vision_rung():
+    from nova.actions.ladder import Ladder
+
+    pointer, _, _, grabbed = seeing()
+    pointer.sight.ready = lambda: False  # on the CPU, or vision off
+    ladder = Ladder()
+    assert pointer.locate(WIN, "shuffle", ladder=ladder).method == "numbers"
+    assert [n for n, _ in ladder.done().ms] == ["uia", "ocr", "numbers"] and grabbed == []
+    pointer.hide()
+
+
+def test_vision_is_on_only_with_a_sight_that_says_so():
+    pointer, _, _, _ = seeing()
+    assert pointer.vision_on()  # a sight with no on(): on
+    pointer.sight.on = lambda: False
+    assert not pointer.vision_on()
+    pointer.sight = None
+    assert not pointer.vision_on() and not pointer.can_see()

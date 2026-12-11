@@ -1,0 +1,45 @@
+# `nova record-screens` (fix F6): what to click once each, for `nova bench-vision`.
+# `say` is what he would say after "click" / "where's"; it is also what the model is asked to find.
+# `app` groups the bench table; `note` is shown before the target. Mostly things with no usable name (icons),
+# a few named ones to check vision doesn't do worse there. Nothing that deletes, sends, buys or changes settings
+# for good: a toggle (shuffle, captions) can be clicked back after. Never Fusion.
+- {app: Spotify, say: the shuffle button, note: a song loaded in the player bar}
+- {app: Spotify, say: the repeat button}
+- {app: Spotify, say: the queue button}
+- {app: Spotify, say: the lyrics button}
+- {app: Spotify, say: the home button}
+- {app: Spotify, say: the bell}
+- {app: Spotify, say: the full screen button, note: in the player bar at the bottom right}
+- {app: YouTube, say: the settings gear on the video, note: a video page in Chrome; rest the mouse on the video so its bar shows}
+- {app: YouTube, say: the captions button, note: rest the mouse on the video so its bar shows}
+- {app: YouTube, say: the theater mode button, note: rest the mouse on the video so its bar shows}
+- {app: YouTube, say: the microphone next to search}
+- {app: YouTube, say: the YouTube logo, note: this one leaves the video}
+- {app: Gmail, say: the settings gear, note: Gmail inbox in Chrome}
+- {app: Gmail, say: the Google apps grid}
+- {app: Gmail, say: the question mark icon}
+- {app: Gmail, say: the compose button, note: close the draft after}
+- {app: Canvas, say: Dashboard, note: Canvas in Chrome, the left bar}
+- {app: Canvas, say: the calendar icon}
+- {app: Canvas, say: the inbox icon}
+- {app: Chrome, say: the reload button, note: any page}
+- {app: Chrome, say: the three dots menu, note: press Esc after}
+- {app: Chrome, say: the extensions puzzle piece, note: press Esc after}
+- {app: File Explorer, say: the back arrow, note: any folder}
+- {app: File Explorer, say: the up arrow}
+- {app: File Explorer, say: the view button}
+- {app: File Explorer, say: the sort button}
+- {app: Settings, say: the back arrow, note: Windows Settings, any page below the first}
+- {app: Settings, say: Bluetooth & devices}
+- {app: Settings, say: the search box}
+- {app: Claude, say: the new chat button, note: the Claude desktop app}
+- {app: Claude, say: the sidebar toggle}
+- {app: Claude, say: the plus button by the message box}
+- {app: Notepad, say: the settings gear}
+- {app: Notepad, say: the plus for a new tab}
+- {app: Notepad, say: the File menu}
+- {app: Paint, say: the pencil, note: Paint, the tools at the top}
+- {app: Paint, say: the fill bucket}
+- {app: Paint, say: the eraser}
+- {app: Paint, say: the text tool}
+- {app: Paint, say: the color picker, note: the eyedropper in Tools}

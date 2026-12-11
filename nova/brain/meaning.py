@@ -17,13 +17,18 @@ from collections.abc import Callable, Sequence
 from typing import Any, Protocol
 
 from ..actions import rows
+from ..actions.pointing import BLIND, Blind
+from ..config import Llm
 from ..governor import Choice
+from . import eyes
+from .llm import LLMError, Reply
 from .tier1 import Seen, Thought
 
 _log = logging.getLogger(__name__)
 
 LEAST_S = 0.4  # less left of a click's budget than this: no model (a warm pick is 0.45-0.8 s on the GPU)
 CHROME = "Google Chrome"
+LOOK_S = 3.0  # vision's hard cap on one look (a warm one is ~0.9 s on the GPU); numbers after it either way
 
 
 class _Thinks(Protocol):
@@ -62,6 +67,43 @@ def parse(data: Any, action: str = "ui_click") -> tuple[int, float] | None:
 
 
 Answer = tuple[int, float] | None
+
+
+class _Looks(Protocol):
+    @property
+    def llm(self) -> Llm: ...
+
+    def ready(self) -> Choice | None: ...
+
+    def look(self, words: str, picture: bytes, choice: Choice, timeout: float) -> Reply: ...
+
+
+class looker:  # lower case: used like the asker functions, meaning.looker(tier1)
+    """``Pointer.sight`` from Tier 1 (fix F6): one point for what he said in the window's picture. ``ready``: vision
+    is on and the model is loaded on the GPU (the CPU takes 8-20 s a look); only then does the click ladder look."""
+
+    def __init__(self, tier1: _Looks) -> None:
+        self._tier1 = tier1
+
+    def on(self) -> bool:
+        """``llm.vision`` (on by default since 2026-12-11): off = no look and no word about the GPU."""
+        return self._tier1.llm.vision
+
+    def ready(self) -> bool:
+        return self.on() and self._tier1.ready() is not None
+
+    def __call__(self, words: str, picture: bytes) -> tuple[int, int] | None:
+        choice = self._tier1.ready() if self._tier1.llm.vision else None
+        if choice is None:
+            raise Blind(BLIND)
+        try:
+            reply = self._tier1.look(words, picture, choice, LOOK_S)
+        except LLMError as error:
+            raise Blind(str(error)) from None
+        point = eyes.parse(reply.text)
+        _log.info("vision: %s in %.0f ms (%d picture tokens)", "a point" if point else "no point", reply.ms,
+                  reply.prompt_tokens)
+        return point
 
 
 def asker(tier1: _Thinks, front: Callable[[], str | None] = lambda: None) -> Callable[..., Answer]:

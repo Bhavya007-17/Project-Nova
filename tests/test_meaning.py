@@ -144,3 +144,51 @@ def test_page_asker_takes_a_ui_click_on_a_page_row():
     assert meaning.page_asker(tier1)("the mailing list options", PAGE_ROWS, 1.2) == (3, 0.8)
     unnamed = FakeTier1(Thought(act({"action": "ui_click", "name": "subscriptions", "element": 3}, 0.8)))
     assert meaning.page_asker(unnamed)("the mailing list options", PAGE_ROWS, 1.2) == (3, 0.0)
+
+
+# --- fix F6: vision's asker ------------------------------------------------------------------------------------------
+
+class Looking:
+    def __init__(self, text='{"point_2d": [120, 880]}', ready=GPU, vision=True, error=None):
+        from nova.config import Llm
+
+        self.text, self.choice, self.error, self.calls = text, ready, error, []
+        self.llm = Llm(vision=vision)
+
+    def ready(self):
+        return self.choice
+
+    def look(self, words, picture, choice, timeout):
+        from nova.brain.llm import Reply
+
+        self.calls.append((words, picture, choice, timeout))
+        if self.error:
+            raise self.error
+        return Reply(self.text, 850.0, prompt_tokens=984)
+
+
+def test_looker_answers_the_point_from_the_gpu_model():
+    tier1 = Looking()
+    look = meaning.looker(tier1)
+    assert look.ready() and look("the gear", b"png") == (120, 880)
+    assert tier1.calls == [("the gear", b"png", GPU, meaning.LOOK_S)]
+
+
+@pytest.mark.parametrize("tier1", [Looking(ready=None), Looking(vision=False)])
+def test_looker_is_not_ready_without_the_gpu_model_or_with_vision_off(tier1):
+    from nova.actions.pointing import Blind
+
+    look = meaning.looker(tier1)
+    assert not look.ready() and look.on() is tier1.llm.vision
+    with pytest.raises(Blind, match="show numbers"):
+        look("the gear", b"png")
+    assert tier1.calls == []
+
+
+def test_a_model_that_cant_look_is_blind_and_a_bad_answer_is_none():
+    from nova.actions.pointing import Blind
+    from nova.brain.llm import LLMError
+
+    with pytest.raises(Blind, match="took too long"):
+        meaning.looker(Looking(error=LLMError("The local model took too long.")))("x", b"png")
+    assert meaning.looker(Looking(text='{"point_2d": [2000, 5]}'))("x", b"png") is None

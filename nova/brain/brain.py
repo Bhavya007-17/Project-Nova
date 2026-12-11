@@ -329,7 +329,7 @@ class Brain:
         self._hands = WindowsHands(catalogs.current, nova=NovaControls(self._dictation, self._listening), chrome=chrome,
                                    publish=bus.publish)
         self._executor = Executor(self._hands, IslandAsker(bus, self._answers), progress=self._progress)
-        client = connect(settings().ollama.url, lambda: settings().llm.runtime)
+        client = connect(settings().ollama.url, lambda: settings().llm.runtime, vision=lambda: settings().llm.vision)
         self._governor = Governor(client, lambda: settings().llm)
         # One brain status (fix F1): offline, Tier 1 answers at once with a note; the tray and the island say why.
         self.status = for_settings(settings, bus.publish)
@@ -337,6 +337,7 @@ class Brain:
                             warming=lambda: bus.publish(BrainProgress("warming", WARMING)),
                             warmed=lambda: bus.publish(BrainProgress("thinking")), status=self.status)
         self._hands.pointer.meaning = meaning.asker(self._tier1)  # click by meaning (Stage 07d)
+        self._hands.pointer.sight = meaning.looker(self._tier1)  # vision, the last rung before numbers (fix F6)
         self._hands.page_meaning = meaning.page_asker(self._tier1)  # Chrome's model rung (fix F4)
         self._hands.picker = task.model_picker(self._tier1)  # a task's next step (Stage 07d)
         # Every 15 s: the VRAM watch, keep_alive: plugged across AC / battery, the status every 30 s (fix F1). On AC

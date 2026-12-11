@@ -13,7 +13,7 @@ import logging
 import threading
 import time
 from ctypes import POINTER, byref, c_double, c_int, c_void_p, wintypes
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import native
 
@@ -26,6 +26,7 @@ _oleaut32.VariantClear.argtypes = [c_void_p]
 
 # IUIAutomation
 _ELEMENT_FROM_HANDLE, _ELEMENT_FROM_POINT, _GET_FOCUSED, _ELEMENT_FROM_HANDLE_BUILD_CACHE = 6, 7, 8, 10
+_ELEMENT_FROM_POINT_BUILD_CACHE = 11
 _CREATE_TREE_WALKER, _CONTROL_VIEW_CONDITION, _CREATE_CACHE_REQUEST = 13, 18, 20
 # IUIAutomationElement
 _SET_FOCUS, _GET_CACHED_PROPERTY_VALUE, _GET_CURRENT_PATTERN_AS, _GET_CACHED_CHILDREN = 3, 12, 14, 19
@@ -35,7 +36,7 @@ _CACHED_IS_OFFSCREEN, _CACHED_BOUNDING_RECTANGLE = 70, 75
 # IUIAutomationCacheRequest / ElementArray / TreeWalker
 _CACHE_ADD_PROPERTY, _CACHE_PUT_TREE_SCOPE = 3, 7
 _ARRAY_LENGTH, _ARRAY_ELEMENT = 3, 4
-_WALK_PARENT, _WALK_FIRST_CHILD_CACHED, _WALK_NEXT_SIBLING_CACHED = 3, 10, 12
+_WALK_PARENT, _WALK_PARENT_CACHED, _WALK_FIRST_CHILD_CACHED, _WALK_NEXT_SIBLING_CACHED = 3, 9, 10, 12
 # patterns: (id, IID, slot of the one call we make)
 _INVOKE = (10000, native.guid("{fb377fbe-8ea6-46d5-9c73-6499642d3059}"), 3)  # Invoke()
 _TOGGLE = (10015, native.guid("{94cf8058-9b8d-4ab9-8bfd-4cd0a33c8c70}"), 3)  # Toggle()
@@ -60,6 +61,7 @@ _PATTERN_PROPS = {"invoke": _P_INVOKE, "toggle": _P_TOGGLE, "select": _P_SELECT,
                   "scroll": _P_SCROLL, "focusable": _P_FOCUSABLE}
 _SUBTREE = 7  # TreeScope: element + children + descendants
 _DOCUMENT = 50030
+_WINDOW = 50032
 
 ROLES = {
     50000: "button", 50001: "calendar", 50002: "checkbox", 50003: "combo box", 50004: "edit", 50005: "hyperlink",
@@ -238,6 +240,54 @@ def snapshot(automation: c_void_p, hwnd: int, *, skip_documents: bool = False,
             elements.append(Element(len(pointers), name, control_type, rect, patterns, value, **extra))
             pointers.append(pointer)
         return elements, pointers
+
+
+AT_CLIMB = 6  # ancestors looked at above the element under a point (an icon inside its button)
+
+
+def nearest_clickable(chain: list[Element]) -> Element | None:
+    """The element a click at a point lands on: the first clickable one from the innermost up (``chain``), else the
+    innermost (its box and role are still what's there). None for an empty chain. A password field on the way up
+    makes it secret too: the click would land in that field (fix F6 never clicks one)."""
+    found = next((i for i, e in enumerate(chain) if e.clickable), 0 if chain else None)
+    if found is None:
+        return None
+    element = chain[found]
+    if not element.secret and any(e.secret for e in chain[:found]):
+        return replace(element, secret=True)
+    return element
+
+
+def element_at(automation: c_void_p, x: int, y: int, climb: int = AT_CLIMB) -> Element | None:
+    """What's under (x, y): the innermost element and up to ``climb`` ancestors, read through the cache (name, role,
+    box, patterns, secret) in one go each; the window itself is never the answer. ``index`` is -1 (not in a
+    snapshot)."""
+    with native.dpi_aware():
+        request = _cache_request(automation)
+        if request is None:
+            return None
+        chain: list[Element] = []
+        condition = _out_pointer(automation, _CONTROL_VIEW_CONDITION)
+        walker = _out_pointer(automation, _CREATE_TREE_WALKER, condition, types=(c_void_p,)) if condition else None
+        native.com_release(condition)
+        element = _out_pointer(automation, _ELEMENT_FROM_POINT_BUILD_CACHE, wintypes.POINT(x, y), request,
+                               types=(wintypes.POINT, c_void_p))
+        try:
+            while element is not None and len(chain) <= climb:
+                info = _read(element)
+                if info is None or info[1] == _WINDOW:
+                    break
+                name, control_type, rect, _, patterns, value, extra = info
+                chain.append(Element(-1, name, control_type, rect, patterns, value, **extra))
+                parent = (_out_pointer(walker, _WALK_PARENT_CACHED, element, request, types=(c_void_p, c_void_p))
+                          if walker else None)
+                native.com_release(element)
+                element = parent
+        finally:
+            native.com_release(element)
+            native.com_release(walker)
+            native.com_release(request)
+    return nearest_clickable(chain)
 
 
 # Chromium (Chrome, and Electron apps: Claude, VS Code, Discord) builds its accessibility tree only once a UIA

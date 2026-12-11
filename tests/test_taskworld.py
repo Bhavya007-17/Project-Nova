@@ -36,6 +36,20 @@ class FakePointer:
         self.acted.append((target.name, verb, hwnd))
         return "clicked"
 
+    sight_ready = True
+    vision = True
+    seen: object = None
+
+    def can_see(self):
+        return self.sight_ready
+
+    def vision_on(self):
+        return self.vision
+
+    def see(self, win, words, *, dialog=""):
+        self.looked = (win.hwnd, words)
+        return self.seen
+
 
 def world(pointer=None, scenes=None, front=lambda: WIN, *, published=None, frames=None, cursor=lambda: (5, 5)):
     ran, asked = [], []
@@ -240,3 +254,34 @@ def test_the_running_mode_follows_the_steps_so_next_and_where_steer_only_a_guide
     assert [e for e in published if isinstance(e, TaskRunning)] == [
         TaskRunning("do"), TaskRunning("guide"), TaskRunning("")]
     assert published[-2:] == [Guiding(False), TaskRunning("")]  # the line goes before the task does
+
+
+# --- fix F6: vision as a row of its own -------------------------------------------------------------------------------
+
+def test_see_is_vision_as_a_row_numbered_zero():
+    from nova.actions.pointing import Found
+
+    pointer = FakePointer()
+    pointer.seen = Found(Target(Box(476, 376, 524, 424), "Settings", "button", "vision"), WIN.hwnd, "")
+    w, _, _ = world(pointer)
+    row = w.see("the settings gear")
+    assert row.number == 0 and row.target.name == "Settings" and pointer.looked == (WIN.hwnd, "the settings gear")
+    pointer.seen = None
+    assert w.see("the settings gear") is None
+
+
+def test_see_is_blind_when_vision_cant_run():
+    from nova.actions.pointing import Blind
+
+    pointer = FakePointer()
+    pointer.sight_ready = False
+    w, _, _ = world(pointer)
+    with pytest.raises(Blind, match="show numbers"):
+        w.see("the settings gear")
+
+
+def test_see_with_vision_off_finds_nothing_and_says_nothing_about_the_gpu():
+    pointer = FakePointer()
+    pointer.sight_ready = pointer.vision = False
+    w, _, _ = world(pointer)
+    assert w.see("the settings gear") is None
