@@ -202,7 +202,7 @@ He can't point, so Nova has to find the thing. In order, stopping at the first t
    - **Confident (≥ 0.7) and one row** → risk check → act. Otherwise → numbers on the rows it named.
 1c. **By sight (fix F6).** The last rung before numbers, only when steps 1–1b found no row and the planner model is already on the GPU with its vision projector (`llm.vision`, on by default: on 2026-12-11 no model reached `nova bench-vision`'s 85 % bar and he chose to turn it on anyway; the 4B's own projector at 1024 px, 67.5 % of 40, table in DEPS).
    - **Order:** Chrome: page map → Chrome's controls → model picks a page row → **sight** → numbers. Elsewhere: UIA → OCR → meaning → **sight** → numbers.
-   - **What the model sees:** the window in front, clipped to its monitor and shrunk to 1280 px on the long side, held in memory as a PNG with the user's words. It answers one point (0–1000 on each side), never a row.
+   - **What the model sees:** the window in front, clipped to its monitor and shrunk to 1024 px on the long side (`eyes.LONG_SIDE`), held in memory as a PNG with the user's words. It answers one point (0–1000 on each side), never a row.
    - **Guards:** UIA at that point must find a clickable control that is not a password field (or inside one), else no click. Its name goes through the risk check like any click. A ring shows on the spot 300 ms before the click, and a click that changes nothing fails.
    - **CPU, or the model not resident:** no look: "Vision needs the GPU: say “show numbers”." (the CPU took 8–20 s a look).
    - **Nothing on disk:** no picture is written; traces keep the ms, the rung (`click_rung` = vision) and whether the click landed.
