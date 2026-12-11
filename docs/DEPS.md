@@ -82,7 +82,14 @@ One line each: what, version, why. Ask before adding anything over ~50 MB or a n
 - Pictures: `mss` grabs (already a dependency), numpy shrinks, `zlib` writes the PNG in memory (`nova/brain/eyes.py`). Nothing goes to disk at runtime.
 - `fixtures/screens/` — his recordings from `nova record-screens` (pictures + UIA truth boxes, git-ignored, never committed); `config/screen_targets.yaml` lists what to click. `nova bench-vision` scores them and writes `fixtures/screens/bench.json` (no words, no pictures).
 - B (MAI-UI-2B GGUF, 1.55 GB) and C are downloaded only if A misses the bar, and only after he says yes.
-- `nova bench-vision`: pending his recordings (the table goes here).
+- `nova bench-vision` on A (2026-12-11, RTX laptop GPU, 40 pictures of his screens; 18 truths are his own clicks, 22 were placed on his live windows and checked against the UIA box under them). Bar: >= 85 % hits, p95 <= 1.5 s.
+
+  | side | hits | no-name hits | p50 ms | p95 ms | tokens | verdict |
+  |---|---|---|---|---|---|---|
+  | 1024 | 27/40 (67.5 %) | 8/13 | 1111 | 1313 | 696 | fail (hits) |
+  | 1280 | 28/40 (70.0 %) | 7/13 | 1453 | 1751 | 1015 | fail (hits, p95) |
+
+  Cold: ready + first look 7.1 s. VRAM 3.76 GB with the projector (the governor counts 3.96 GB). Misses cluster on Chrome's toolbar (0-1/3) and Spotify (2-3/7, several 1000+ px off); 4 more land within 50 logical px of the right control. Counting those as hits it is still 77.5 % at best. A stays off (`llm.vision: false`).
 
 ## Outside Python (already on this laptop)
 - **uv** ≥ 0.12 recommended — 0.11 makes venvs whose `pythonw.exe` is a console exe (uv #19226); `nova doctor` checks this. The first `uv` on PATH here is a pip install (Python 3.11 Scripts); a second 0.11.19 sits in `~/.local/bin`.
