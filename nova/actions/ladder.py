@@ -2,9 +2,9 @@
 and ``nova latency``.
 
 Chrome in front: page (the page map) -> chrome_ui (Chrome's own controls through UI Automation, never the page) ->
-model (Tier 1 picks from the page rows) -> vision -> numbers. An empty or blocked page map: the other windows' ladder,
-uia -> ocr -> meaning -> vision -> numbers (or grid). Vision (fix F6) runs only when nothing was named like it and the
-model is loaded on the GPU.
+vision -> model (Tier 1 picks from the page rows) -> numbers. An empty or blocked page map: the other windows' ladder,
+uia -> vision -> ocr -> meaning -> numbers (or grid). Vision (fix F6; right after the names since fix F7) runs only
+when nothing was named like it and the model is loaded on the GPU.
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ T = TypeVar("T")
 
 CHROME_S = 1.5  # "click on X" lands this fast with Chrome in front (F4)...
 APP_S = 1.0  # ...and in any other window
-PICK_LEAST_S = 1.0  # fix F7: with a look to come (1-2.4 s), the model's pick from the named rows (0.45-0.8 s) gets this
 
 
 @dataclass(frozen=True)
@@ -51,13 +50,6 @@ class Ladder:
     def left(self, budget_s: float) -> float:
         """What is left of ``budget_s`` since the click began."""
         return budget_s - (self._clock() - self._began)
-
-    def pick_time(self, budget_s: float, *, look_next: bool) -> float:
-        """The model's time to pick a row: what is left of ``budget_s``. With a look to come after it (fix F7), at
-        least ``PICK_LEAST_S``: names read faster and surer than a look, so a spent budget never skips the pick only
-        to spend more on the look."""
-        left = self.left(budget_s)
-        return max(left, PICK_LEAST_S) if look_next else left
 
     def answer(self, name: str, result: T) -> T:
         self._answered = name

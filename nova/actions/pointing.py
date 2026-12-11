@@ -131,7 +131,7 @@ class Pointer:
         self._hide_after = hide_after
         self._cold_wait = cold_wait
         self._settled: set[int] = set()  # Chromium windows whose tree stopped growing (fix F7): trusted from then on
-        self._pages: tuple[int, int, tuple[native.Rect, ...]] | None = None  # Chrome's page areas, last chrome_ui read
+        self._seen: tuple[int, int, tuple[uitree.Element, ...]] | None = None  # the last snapshot: hwnd, generation
         self._lock = threading.RLock()
         self._targets: list[Target] = []  # everything in scope, reading order
         self._marks: list[Mark] = []  # the page on screen
@@ -190,8 +190,11 @@ class Pointer:
             if (early is not None and early.hwnd == win.hwnd
                     and early.generation == getattr(self._focus, "generation", 0)
                     and self._clock() - early.at <= EARLY_KEEP_S and early.frame == self._frame(win.hwnd)):
-                return list(early.elements)
-            return uitree.warm_snapshot(self._focus, win, self._cold_wait)
+                elements = list(early.elements)
+            else:
+                elements = uitree.warm_snapshot(self._focus, win, self._cold_wait)
+            self._seen = (win.hwnd, getattr(self._focus, "generation", 0), tuple(elements))
+            return elements
 
     def _snapshot(self, win: Win) -> tuple[list[Target], list[str], list[uitree.Element]]:
         if self._focus is None:
@@ -207,6 +210,7 @@ class Pointer:
             return None
         with self._look_lock:
             fresh = self._focus.snapshot(win.hwnd)
+            self._seen = (win.hwnd, getattr(self._focus, "generation", 0), tuple(fresh))
         if sum(e.clickable for e in fresh) <= sum(e.clickable for e in elements):
             self._settled.add(win.hwnd)
             return None
@@ -395,11 +399,12 @@ class Pointer:
 
     def locate(self, win: Win, name: str, role: str = "", near: str = "", *, ladder: Ladder | None = None,
                budget_s: float = APP_S) -> Found | Outcome:
-        """One match → Found. Several, or none: the model reads the window's rows (``meaning``, Stage 07d) — one row
-        it is sure of → Found; unsure → numbers on its row and the tied ones. Without an answer: several → numbers on
-        those ("Which one?"); none → vision (fix F6, ``see``) when the model is ready, then numbers on everything, or the
-        grid when there is nothing at all. Each rung is timed on ``ladder`` (fix F4); the model gets what is left of
-        ``budget_s``; vision has its own cap (``meaning.LOOK_S``)."""
+        """One match → Found. None: vision looks first (fix F6, ``see``; right after the names since fix F7) when the
+        model is ready. Still nothing, or several: OCR, then the model reads the window's rows (``meaning``, Stage 07d)
+        — one row it is sure of → Found; unsure → numbers on its row and the tied ones. Without an answer: several →
+        numbers on those ("Which one?"); none → numbers on everything, or the grid when there is nothing at all. Each
+        rung is timed on ``ladder`` (fix F4); the model gets what is left of ``budget_s``; vision has its own cap
+        (``meaning.LOOK_S``)."""
         ladder = ladder or Ladder(self._clock)
         with ladder.rung("uia"):
             uia, self._texts, elements = self._snapshot(win)
@@ -410,6 +415,11 @@ class Pointer:
                 hits = marks.rank(name, uia, role=role, near=near)
         if len(hits) == 1:
             return ladder.answer("uia", Found(hits[0], win.hwnd, self.dialog_text()))
+        if not hits and self.can_see():  # fix F7: the look right after the names, not after OCR and the model
+            with ladder.rung("vision"):
+                seen = self.see(win, _words(name, role), dialog=self.dialog_text())
+            if seen is not None:
+                return ladder.answer("vision", seen)
         everything: list[Target] = []
         if not hits:
             with ladder.rung("ocr"):
@@ -420,15 +430,9 @@ class Pointer:
         if self.meaning is not None:
             ocr = [t for t in everything if t.source == "ocr"]
             with ladder.rung("meaning"):
-                by_meaning = self._by_meaning(win, name, elements, ocr, hits,
-                                              ladder.pick_time(budget_s, look_next=not hits and self.can_see()))
+                by_meaning = self._by_meaning(win, name, elements, ocr, hits, ladder.left(budget_s))
             if by_meaning is not None:
                 return ladder.answer("meaning" if isinstance(by_meaning, Found) else "numbers", by_meaning)
-        if not hits and self.can_see():
-            with ladder.rung("vision"):
-                seen = self.see(win, _words(name, role), dialog=self.dialog_text())
-            if seen is not None:
-                return ladder.answer("vision", seen)
         with ladder.rung("numbers"):
             if hits:
                 shown = self.show(win, targets=hits, note="Which one? Say its number")
@@ -447,7 +451,6 @@ class Pointer:
         elements = self._look(win)
         pages = [e.rect for e in elements if e.role == "document"]
         generation = getattr(self._focus, "generation", 0)
-        self._pages = (win.hwnd, generation, tuple(pages))
         said = marks.split_role(name)[0]
         own = [Target(Box(*e.rect), e.name, e.role, "uia", (generation, e.index, e.patterns))
                for e in elements if e.clickable and not _inside(e.rect, pages)]
@@ -468,11 +471,16 @@ class Pointer:
         return sight is not None and (on is None or bool(on()))
 
     def see(self, win: Win, words: str, *, dialog: str = "", page_only: bool = False) -> Found | None:
-        """Vision (fix F6), the last rung before numbers: the model looks at ``win`` for ``words`` and answers one
-        point. On a control that can be clicked and isn't a password field -> Found (source "vision": a ring's box
-        around the point, the control's own name for the risk check). None: no model, no answer, or nothing it may
-        click there: numbers then, never a guess. ``page_only`` (Chrome, fix F7): only a point inside the page counts;
-        Chrome's own controls are ``chrome_ui``'s by name, and a look there clicked the wrong one."""
+        """Vision (fix F6): the model looks at ``win`` for ``words`` and answers one point. On a control that can be
+        clicked and isn't a password field -> Found (source "vision": a ring's box around the point, the control's own
+        name for the risk check). None: no model, no answer, or nothing it may click there: numbers then, never a
+        guess. ``page_only`` (Chrome, fix F7): only a point inside the page counts; Chrome's own controls are
+        ``chrome_ui``'s by name, and a look there clicked the wrong one.
+
+        Fix F7: Chromium and Electron windows answer "the whole window" for every point, so a point UI Automation
+        calls a pane is read from the window's tree instead (the smallest control under it). A window whose tree has
+        no controls at all (WhatsApp, games: numbers there are only a grid) is clicked at the point itself, named with
+        ``words`` for the risk check."""
         try:
             spot = self.look(win, words)
         except Blind as error:
@@ -480,26 +488,37 @@ class Pointer:
             return None
         if spot is None:
             return None
-        point, element, scale = spot
+        point, said, scale = spot
         if page_only and not _inside((*point, point[0] + 1, point[1] + 1), self._page_areas(win)):
             _log.info("vision: the point is on Chrome's own controls: numbers instead")
             return None
-        if element is None or not element.clickable or element.secret:
-            why = "a password field" if element is not None and element.secret else (
-                element.role or "not a control" if element is not None else "nothing")
+        ring = Box(*eyes.ring_box(point, scale))
+        element = said if said is not None and (said.clickable or said.secret) else None
+        if element is None:
+            tree = self._tree(win)
+            element = _under(tree, point)
+            if element is None and not any(e.clickable for e in tree):
+                _log.info("vision: UI Automation can't read this window: the point itself")
+                return Found(Target(ring, words, "", "vision", None), win.hwnd, dialog)
+        if element is None or element.secret:
+            why = "a password field" if element is not None else (
+                said.role or "not a control" if said is not None else "nothing")
             _log.info("vision: the point is on %s: numbers instead", why)
             return None
-        return Found(Target(Box(*eyes.ring_box(point, scale)), element.name, element.role, "vision", None), win.hwnd,
-                     dialog)
+        return Found(Target(ring, element.name, element.role, "vision", None), win.hwnd, dialog)
 
-    def _page_areas(self, win: Win) -> tuple[native.Rect, ...]:
-        """Chrome's page areas (its ``document`` elements): from the read ``chrome_ui`` just took, else a new one."""
-        kept = self._pages
+    def _tree(self, win: Win) -> tuple[uitree.Element, ...]:
+        """``win``'s last snapshot while it is still current (the one the click just read), else a new one."""
+        kept = self._seen
         if kept is not None and kept[0] == win.hwnd and kept[1] == getattr(self._focus, "generation", 0):
             return kept[2]
         if self._focus is None:
             return ()
-        return tuple(e.rect for e in self._look(win) if e.role == "document")
+        return tuple(self._look(win))
+
+    def _page_areas(self, win: Win) -> tuple[native.Rect, ...]:
+        """Chrome's page areas: its ``document`` elements."""
+        return tuple(e.rect for e in self._tree(win) if e.role == "document")
 
     def look(self, win: Win, words: str) -> tuple[tuple[int, int], uitree.Element | None, float] | None:
         """One look (fix F6): ``win`` clipped to its monitor, shrunk (``eyes.LONG_SIDE``), sent as a PNG held in memory
@@ -643,6 +662,14 @@ def _said(target: Target, number: int | None) -> str:
 def _inside(rect: native.Rect, areas: Sequence[native.Rect]) -> bool:
     x, y = (rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2
     return any(a[0] <= x < a[2] and a[1] <= y < a[3] for a in areas)
+
+
+def _under(elements: Sequence[uitree.Element], point: tuple[int, int]) -> uitree.Element | None:
+    """The smallest control (or password field: refused by the caller) whose box holds ``point``; None: none."""
+    x, y = point
+    under = [e for e in elements
+             if (e.clickable or e.secret) and e.rect[0] <= x < e.rect[2] and e.rect[1] <= y < e.rect[3]]
+    return min(under, key=lambda e: (e.rect[2] - e.rect[0]) * (e.rect[3] - e.rect[1]), default=None)
 
 
 def _words(name: str, role: str) -> str:

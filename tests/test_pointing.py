@@ -501,21 +501,6 @@ def test_the_model_gets_what_is_left_of_the_budget():
     assert 0.0 < budget < 1.0
 
 
-def test_with_a_look_to_come_the_model_still_gets_time_to_read_the_names():
-    # fix F7: OCR ate the click's second, the model was skipped and a 2.4 s look ran instead of a 0.5 s pick
-    from nova.actions.ladder import PICK_LEAST_S, Ladder
-
-    pointer, _ = timed(ROW)
-    pointer.meaning, pointer.sight = Meaning((2, 0.9)), Eyes()
-    found = pointer.locate(WIN, "the one that loads a file", ladder=Ladder(Ticks(0.3)), budget_s=1.0)
-    assert found.target.name == "Open" and pointer.meaning.budgets == [PICK_LEAST_S] and pointer.sight.calls == []
-
-    pointer, _ = timed(ROW)  # no look to come: what's left, as before (the model skips a pick it can't finish)
-    pointer.meaning = Meaning((2, 0.9))
-    pointer.locate(WIN, "the one that loads a file", ladder=Ladder(Ticks(0.3)), budget_s=1.0)
-    assert pointer.meaning.budgets[0] < 0.4
-
-
 # --- fix F4 rung 2: Chrome's own controls, never the page ---------------------------------------------------------
 
 DOCUMENT = 50030
@@ -818,7 +803,7 @@ def seeing(at=SHUFFLE, point=(500, 500), elements=ROW, frame=FRAME, error=None):
     return pointer, focus, events, grabbed
 
 
-def test_vision_runs_last_and_finds_the_control_at_its_point():
+def test_vision_runs_right_after_a_name_misses_and_finds_the_control_at_its_point():  # fix F7: first, not last
     from nova.actions.ladder import Ladder
 
     pointer, focus, events, grabbed = seeing()
@@ -828,16 +813,21 @@ def test_vision_runs_last_and_finds_the_control_at_its_point():
     assert found.target.box.centre == (500, 400) and found.hwnd == WIN.hwnd
     assert grabbed == [FRAME] and focus.asked == [(500, 400)]
     assert pointer.sight.calls[0] == ("shuffle button", b"\x89PNG\r\n\x1a\n")
-    assert ladder.done().answered == "vision" and [n for n, _ in ladder.done().ms] == ["uia", "ocr", "vision"]
+    assert ladder.done().answered == "vision" and [n for n, _ in ladder.done().ms] == ["uia", "vision"]
     assert shown(events) == []
 
 
-def test_vision_comes_after_the_model_and_never_before_a_name():
+def test_vision_never_looks_when_a_name_matched_and_the_old_rungs_follow_a_look_that_found_nothing():
+    from nova.actions.ladder import Ladder
+
     pointer, _, _, _ = seeing()
     assert pointer.locate(WIN, "open").target.source == "uia"  # a name matched: no picture taken
-    pointer.meaning = Meaning((2, 0.9))
-    assert pointer.locate(WIN, "the one that loads a file").target.name == "Open"  # meaning answered
     assert pointer.sight.calls == []
+    pointer, _, _, _ = seeing(point=None)  # the look had no answer: OCR, then the model reads the names
+    pointer.meaning = Meaning((2, 0.9))
+    ladder = Ladder()
+    assert pointer.locate(WIN, "the one that loads a file", ladder=ladder).target.name == "Open"
+    assert [n for n, _ in ladder.done().ms] == ["uia", "vision", "ocr", "meaning"]
 
 
 def test_several_matches_ask_which_one_without_vision():
@@ -858,7 +848,7 @@ def test_a_point_on_nothing_clickable_or_a_password_field_shows_numbers(at):
     pointer, _, events, _ = seeing(at=at)
     ladder = Ladder()
     assert pointer.locate(WIN, "shuffle", ladder=ladder).method == "numbers"
-    assert [n for n, _ in ladder.done().ms] == ["uia", "ocr", "vision", "numbers"]
+    assert [n for n, _ in ladder.done().ms] == ["uia", "vision", "ocr", "numbers"]
     assert len(shown(events)[-1].tags) == 3
     pointer.hide()
 
@@ -973,3 +963,37 @@ def test_other_windows_are_never_asked_twice():
     assert pointer.locate(WIN, "shuffle").method == "numbers"
     pointer.hide()
     assert focus.asked == 1
+
+
+# --- fix F7: what is under the look's point, when UI Automation's answer is the whole window ----------------------
+
+PANE = 50033
+WHOLE = Element(-1, "", PANE, (0, 0, 2000, 1200), frozenset())  # Chromium / Electron: every point is the window
+
+
+def test_a_pane_under_the_point_is_read_from_the_tree_already_taken():
+    repeat = button(3, "Enable repeat", (480, 380, 520, 420))
+    pointer, focus, _, _ = seeing(at=WHOLE, elements=ROW + [repeat])
+    found = pointer.locate(WIN, "the repeat song button")
+    assert found.target.source == "vision" and found.target.name == "Enable repeat"
+    assert found.target.box.centre == (500, 400) and focus.asked == [(500, 400)]
+
+
+def test_a_password_field_in_the_tree_under_the_point_is_never_clicked():
+    secret = Element(3, "", EDIT, (480, 380, 520, 420), frozenset({"focusable"}), secret=True)
+    pointer, _, _, _ = seeing(at=WHOLE, elements=ROW + [secret])
+    assert pointer.locate(WIN, "shuffle").method == "numbers"
+    pointer.hide()
+
+
+def test_a_window_ui_automation_cant_read_is_clicked_where_the_look_points():
+    # WhatsApp's tree is empty: numbers there are only a grid, so the point is the answer, named with his words
+    for at in (None, WHOLE):
+        pointer, _, _, _ = seeing(at=at, elements=[])
+        found = pointer.locate(WIN, "the settings gear")
+        assert found.target.source == "vision" and found.target.box.centre == (500, 400)
+        assert found.target.name == pointer.sight.calls[0][0] == "the settings gear"
+    secret = Element(-1, "", EDIT, (480, 380, 520, 420), frozenset({"focusable"}), secret=True)
+    pointer, _, _, _ = seeing(at=secret, elements=[])  # a password field it can tell: never
+    assert getattr(pointer.locate(WIN, "the settings gear"), "target", None) is None
+    pointer.hide()

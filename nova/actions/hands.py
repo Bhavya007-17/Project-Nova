@@ -214,20 +214,21 @@ class WindowsHands:
         return self._missed_on_page(s, description, ladder, missed)
 
     def _missed_on_page(self, page: Step, name: str, ladder: Ladder, missed: NotOnPage | None = None) -> object:
-        """The page map has elements, none named ``name``: the model picks one of its rows within what is left of the
-        click's 1.5 s, else vision looks at the window (fix F6), else numbers on it (only with Chrome in front: they
-        would land on another window)."""
+        """The page map has elements, none named ``name``: vision looks at the page first (fix F6; right after the
+        names since fix F7), else the model picks one of its rows within what is left of the click's 1.5 s, else
+        numbers on it (vision and numbers only with Chrome in front: they would land on another window)."""
+        front = missed is None or self._chrome_front()
+        if front and self.pointer.can_see():
+            with ladder.rung("vision"):
+                seen = self.pointer.see(self._front(), name, page_only=True)  # fix F7: never Chrome's own controls
+            if seen is not None:
+                return ladder.answer("vision", self._located_step(Step("ui_click", {"name": name}), name, seen))
         picked = self._page_pick(page, name, ladder)
         if picked is not None:
             return ladder.answer("model", picked)
-        if missed is not None and not self._chrome_front():
+        if missed is not None and not front:
             raise missed
         win = self._front()
-        if self.pointer.can_see():  # vision (fix F6): the last rung before numbers
-            with ladder.rung("vision"):
-                seen = self.pointer.see(win, name, page_only=True)  # fix F7: never Chrome's own controls
-            if seen is not None:
-                return ladder.answer("vision", self._located_step(Step("ui_click", {"name": name}), name, seen))
         with ladder.rung("numbers"):
             shown = self.pointer.miss(win, name)
         return ladder.answer(shown.method, shown)
@@ -240,8 +241,7 @@ class WindowsHands:
             rows = chrome.missed(name)
             lines = rows.rows() if rows is not None else []
             try:
-                answer = (ask(name, lines, ladder.pick_time(CHROME_S, look_next=self.pointer.can_see()))
-                          if lines else None)
+                answer = ask(name, lines, ladder.left(CHROME_S)) if lines else None
             except Exception:  # noqa: BLE001 - a model failure is never worse than numbers
                 _log.warning("page pick failed", exc_info=True)
                 answer = None
