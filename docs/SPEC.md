@@ -200,6 +200,12 @@ He can't point, so Nova has to find the thing. In order, stopping at the first t
    - **What the model sees:** the window as numbered rows (≤ 60 named, visible, enabled controls; OCR lines when UIA gives few), sent to the planner model with the user's words — the native twin of the page rows Tier 1 already reads.
    - **What it answers:** a row number, never a pixel.
    - **Confident (≥ 0.7) and one row** → risk check → act. Otherwise → numbers on the rows it named.
+1c. **By sight (fix F6).** The last rung before numbers, only when steps 1–1b found no row and the planner model is already on the GPU with its vision projector (`llm.vision`, default on).
+   - **Order:** Chrome: page map → Chrome's controls → model picks a page row → **sight** → numbers. Elsewhere: UIA → OCR → meaning → **sight** → numbers.
+   - **What the model sees:** the window in front, clipped to its monitor and shrunk to 1280 px on the long side, held in memory as a PNG with the user's words. It answers one point (0–1000 on each side), never a row.
+   - **Guards:** UIA at that point must find a clickable control that is not a password field (or inside one), else no click. Its name goes through the risk check like any click. A ring shows on the spot 300 ms before the click, and a click that changes nothing fails.
+   - **CPU, or the model not resident:** no look: "Vision needs the GPU: say “show numbers”." (the CPU took 8–20 s a look).
+   - **Nothing on disk:** no picture is written; traces keep the ms, the rung (`click_rung` = vision) and whether the click landed.
 2. **Numbers.** "show numbers" — or automatically when step 1 is ambiguous or empty — tags everything clickable; he says the number. Sources, merged so one thing gets one tag: UIA elements (on screen, actionable, cap 300), DOM hints from the extension for the page, and on request Windows' built-in OCR for visible text that neither knows about. Scope: the window in front by default, "numbers everywhere" for the monitor.
 3. **Grid.** "show grid": 3 × 3 numbered cells, say a cell to zoom in (3 levels), then click / right-click / double-click / drag. Reaches any pixel when nothing else finds the target.
 Tags and grid live in their own click-through, capture-excluded window and disappear after the action, on "hide", Esc or 15 s. A bare number is a command only while tags are showing. At most 99 tags at once; more are paged ("more numbers").
@@ -209,11 +215,12 @@ Tags and grid live in their own click-through, capture-excluded window and disap
 **Goals: do it, or show me (Stage 07d).** One engine with two modes. A goal ("turn on word wrap") runs as a loop: look (rows) → the model picks one step → act → wait for the screen to settle → look again. It stops on done, on a step that changed nothing, or after 8 steps / 60 s. Each step is risk-checked like any plan.
 - **Do mode** is the default.
 - **Guide mode** ("show me how to …", "where is …") puts a ring around the control and waits for the user's own click (seen from what it changes, no mouse hook) before the next step.
+- **Sight in goals (fix F6):** when the first pick finds no row for the goal, vision looks for it (step 1c, same guards). "where is …" rings the spot and never clicks; without the GPU it says the step-1c line instead.
 - "just do it" / "show me" switch modes mid-task.
 - In Windows Settings, Control Panel, UAC and credential dialogs only guide mode runs (§14).
 - When the loop gives up it asks "Show me?" (§12).
 
-**Not built yet — decided after Stage 07c's demo:** a small screenshot detector for icons that none of the above can see (candidate: OmniParser v2 `icon_detect`, 41 MB, CPU, on demand; its weights are AGPL-3.0, which is a licence decision for the team). It would fill gaps only, never replace steps 1–2. No vision-language model either way.
+**Not built:** a separate screenshot detector for icons (OmniParser v2 `icon_detect`, AGPL-3.0 weights). Step 1c covers that gap with the planner model's own vision projector (fix F6), only as a fallback, never ahead of steps 1–1b.
 
 ## 9. Chrome extension + bridge
 - MV3, unpacked, stable ID via manifest `key`. Permissions: tabs, scripting, nativeMessaging, storage; host permissions `<all_urls>`.
@@ -293,6 +300,7 @@ The p95 budgets below are data in `config/latency_budgets.yaml` (fix F5): `nova 
 | Dictation segment lands after a pause | ≤ 1.0 s |
 | Handoff prompt sent (app already open) | ≤ 3 s |
 | Click by meaning (07d: string match missed, model picks a row) | ≤ 1.5 s on GPU (≤ 3 s CPU) |
+| Click by sight (fix F6: one look, the rung alone) | ≤ 1.5 s, GPU only |
 | Task loop: one step, screen settled to next pick | ≤ 2 s on GPU |
 | Guide: user's click → next ring | ≤ 0.8 s |
 | Rewrite replaced (≤ ~300 words) | ≤ 3 s on GPU |

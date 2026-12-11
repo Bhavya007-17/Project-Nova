@@ -77,6 +77,13 @@ One line each: what, version, why. Ask before adding anything over ~50 MB or a n
 | qwen3.5:2b-q4_K_M | Arc (Vulkan) | 65.5% | 89.7% | 18.2% | 865 | 1130 | 555 | 10011 | 1.3 |
 | gemma4:e2b | Arc (Vulkan) | 48.3% | 86.2% | 27.3% | 1095 | 8021 | 751 | 27425 | 0.1 |
 
+## Vision (fix F6; no new packages, no new download for candidate A)
+- **A: qwen3.5:4b's own vision projector** — the second `FROM` in `ollama show --modelfile qwen3.5:4b` (mmproj, 645 MB, already pulled with the model). llama-server loads it with `--mmproj` when `llm.vision` is on (default); ~0.9 GB more VRAM.
+- Pictures: `mss` grabs (already a dependency), numpy shrinks, `zlib` writes the PNG in memory (`nova/brain/eyes.py`). Nothing goes to disk at runtime.
+- `fixtures/screens/` — his recordings from `nova record-screens` (pictures + UIA truth boxes, git-ignored, never committed); `config/screen_targets.yaml` lists what to click. `nova bench-vision` scores them and writes `fixtures/screens/bench.json` (no words, no pictures).
+- B (MAI-UI-2B GGUF, 1.55 GB) and C are downloaded only if A misses the bar, and only after he says yes.
+- `nova bench-vision`: pending his recordings (the table goes here).
+
 ## Outside Python (already on this laptop)
 - **uv** ≥ 0.12 recommended — 0.11 makes venvs whose `pythonw.exe` is a console exe (uv #19226); `nova doctor` checks this. The first `uv` on PATH here is a pip install (Python 3.11 Scripts); a second 0.11.19 sits in `~/.local/bin`.
 - **Ollama** 0.30.10–0.40.19 — model store and fallback LLM runtime (Stage 05). Since fix F1 Nova reads the store from disk and needs neither the app nor `ollama serve` running. Only local tags are allowed; `*-cloud` tags never.

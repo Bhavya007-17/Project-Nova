@@ -35,8 +35,8 @@ Nova says when they're done. It started as Bhavya's personal project and is now 
 1. **Local first, $0.** Speech, wake word, understanding, dictation cleanup and every action run on the laptop. The
    only things that leave it are prompts the user hands to Claude/ChatGPT through their own apps. No paid APIs, no API
    keys, no cloud speech or LLM (Ollama `*-cloud` tags included).
-2. **Light.** Idle Nova ≈ mic + VAD. Speech-to-text on CPU. At most one small LLM (≤ 4B, 4-bit), loaded on demand,
-   unloaded when idle. No vision model in v1.
+2. **Light.** Idle Nova ≈ mic + VAD. Speech-to-text on CPU. At most two small local models (≤ 4B each, 4-bit),
+   loaded on demand, unloaded when idle; vision only as a fallback rung (SPEC §8.1).
 3. **Hand-speed.** The bar is how long the user would take by hand (1–2 s). Budgets in SPEC §16. Measure every hop
    (`nova latency`); never guess.
 4. **Generic, not scripted.** No phrase lists to memorize or record. Loose phrasing must work. If Nova doesn't get

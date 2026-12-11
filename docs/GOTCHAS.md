@@ -230,6 +230,23 @@ memories aren't shared, this file is.
   renewals are prefix reads of ~0.1 s, and `nova.log` had "Brain warming up" ×10 against "LLM warm (wake)" ×21
   (fix F1b: `Tier1.warm` sets the status only for a cold load).
 
+### Vision on llama-server (fix F6)
+- **The projector comes from Ollama's own blob:** `ollama show --modelfile qwen3.5:4b` has a second `FROM` (the
+  mmproj, 645 MB); `--mmproj` loads it. It costs ~0.9 GB more VRAM (free 4.08 -> 0.30 GB with the model loaded;
+  the governor counts the file × 1.35) and the child's ready time goes to 2.8–3.2 s.
+- **The media marker is random per server start** in this build: read `media_marker` from GET `/props` and put it
+  in `prompt_string`; the picture goes in `multimodal_data` as base64. A hard-coded `<__media__>` is only the
+  fallback for builds without the field.
+- **qwen3.5:4b answers `{"point_2d": [x, y]}` in 0–1000 units of the picture,** not pixels (~17 tokens out). A
+  1280 px picture is ~976 prompt tokens; `--image-max-tokens 1600` caps a bigger one.
+- **Times (RTX 4050 laptop, 2026-12-10):** a warm look ~810 ms request + ~60 ms shrink (separable bilinear; the
+  first numpy version took ~250 ms) + ~11–15 ms PNG. The first look after a server start ~1.2 s (4.3 s with the
+  load); a 12 s first look was a one-off on the first-ever start. CPU: 8–20 s a look, so vision is GPU-only.
+- **One slot (`-np 1`) is fine:** `--cache-ram` (default 8192 MiB) restores the planner's prompt prefix after a
+  look (next plan's prompt_n ~510, not the whole prefix).
+- **Python's `open()` on Windows defaults to cp1252:** the repo's files are UTF-8 with CRLF, so scripts that edit
+  them must pass `encoding="utf-8"` and keep the newlines.
+
 ## Control anything (07c)
 - **Chromium builds its accessibility tree only when asked.** The first UIA snapshot of a Claude / Chrome / VS Code
   window from a fresh process held only Minimize / Maximize / Close; the same window seconds later had 199 elements,
