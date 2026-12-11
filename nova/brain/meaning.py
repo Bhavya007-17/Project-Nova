@@ -17,7 +17,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, Protocol
 
 from ..actions import rows
-from ..actions.pointing import Blind
+from ..actions.pointing import BLIND, Blind
 from ..config import Llm
 from ..governor import Choice
 from . import eyes
@@ -29,7 +29,6 @@ _log = logging.getLogger(__name__)
 LEAST_S = 0.4  # less left of a click's budget than this: no model (a warm pick is 0.45-0.8 s on the GPU)
 CHROME = "Google Chrome"
 LOOK_S = 3.0  # vision's hard cap on one look (a warm one is ~0.9 s on the GPU); numbers after it either way
-BLIND = "Vision needs the GPU: say “show numbers”."
 
 
 class _Thinks(Protocol):

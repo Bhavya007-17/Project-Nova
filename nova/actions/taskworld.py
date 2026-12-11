@@ -21,6 +21,7 @@ from ..events import GuideHidden, GuideRing, Guiding, TaskRunning
 from . import native, screen
 from .marks import Box
 from .native import ActionError, Rect, Win
+from .pointing import BLIND, Blind
 from .rows import Row
 
 _ON_ROW = {"click": "click", "right": "right", "double": "double"}
@@ -74,6 +75,18 @@ class WindowWorld:
             self._ring = ring
             self._publish(ring)
         return box
+
+    def see(self, words: str) -> Row | None:
+        """Vision (fix F6): where ``words`` is in the window in front, as a row of its own (number 0), for a first
+        pick that found no row. None: nothing it may click there. Raises Blind when vision can't run."""
+        if not self._pointer.can_see():
+            raise Blind(BLIND)
+        win = self._front()
+        found = self._pointer.see(win, words)
+        if found is None:
+            return None
+        self._looked = (win.hwnd, self._frame_of(win.hwnd))  # its box is from now, not from the last look
+        return Row(0, found.target)
 
     def hide(self) -> None:
         if self._ring is not None:

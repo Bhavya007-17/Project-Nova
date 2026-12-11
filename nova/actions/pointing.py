@@ -46,6 +46,7 @@ Meaning = Callable[[str, Sequence[str], float], "tuple[int, float] | None"]
 # None (no answer). Raises Blind when it can't look at all (no model on the GPU, vision off).
 Sight = Callable[[str, bytes], "tuple[int, int] | None"]
 RING_S = 0.3  # a vision click rings its spot this long first: he sees where it's going
+BLIND = "Vision needs the GPU: say “show numbers”."
 
 
 class Blind(ActionError):

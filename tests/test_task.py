@@ -392,3 +392,36 @@ def test_progress_reports_each_step():
                     progress=lambda label, n: seen.append((label, n)))
     loop.run(WRAP)
     assert seen == [("Click “View”", 1), ("Click “Word wrap”", 2)]
+
+
+# --- fix F6: vision when the first pick finds no row ----------------------------------------------------------------
+
+class SeeingWorld(World):
+    def __init__(self, screens, spot_name="Settings", **kw):
+        super().__init__(screens, **kw)
+        self.spot = Row(0, Target(Box(476, 376, 524, 424), spot_name, "button", "vision", None))
+        self.looked: list[str] = []
+
+    def see(self, words):
+        self.looked.append(words)
+        return self.spot
+
+
+def test_do_mode_clicks_the_spot_vision_found_when_the_first_pick_has_no_row():
+    world = SeeingWorld([MENU_BAR, VIEW_MENU])
+    result = _loop(world, picker(None, Choice(done=True)))[0].run("open the settings")
+    assert world.looked == ["open the settings"] and world.acted[0] == ("Settings", "click", "", "")
+    assert result.did == ("Click “Settings”",)
+
+
+def test_vision_is_only_for_the_first_pick():
+    world = SeeingWorld([MENU_BAR, VIEW_MENU])
+    result = _loop(world, picker(Choice(row=3), None))[0].run(WRAP)
+    assert result.exit == "failed" and world.looked == []
+
+
+def test_a_risky_spot_vision_found_is_asked_first_like_any_click():
+    world = SeeingWorld([MENU_BAR, VIEW_MENU], spot_name="Delete account")
+    loop, asked = _loop(world, picker(None), answer=False)
+    result = loop.run("get rid of it")
+    assert asked and result.exit == "declined" and world.acted == []

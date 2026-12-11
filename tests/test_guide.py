@@ -6,7 +6,7 @@ from nova.actions.marks import Box, Target
 from nova.actions.rows import Row
 from nova.brain.plan import Step
 from nova.brain.risk import Scene
-from nova.brain.task import GUIDE_MAX_S, NUDGE, Choice, Loop, Steer, View
+from nova.brain.task import GIVE_UP, GUIDE_MAX_S, NUDGE, Choice, Loop, Steer, View
 
 
 def _row(number: int, name: str, role: str = "menu item", state: str = "") -> Row:
@@ -288,3 +288,61 @@ def test_settings_run_guide_mode_and_do_it_there_keeps_pointing():
     assert world.acted == []  # never acts in settings
     assert any("only point" in n for n in notes)
     assert result.exit == "done" and steer.mode == "guide"
+
+
+# --- fix F6: vision when the first pick finds no row ----------------------------------------------------------------
+
+GEAR = Row(0, Target(Box(476, 376, 524, 424), "Settings", "button", "vision", None))
+
+
+class SeeingWorld(GuideWorld):
+    def __init__(self, *args, spot=GEAR, blind="", **kw):
+        super().__init__(*args, **kw)
+        self.spot, self.blind, self.looked = spot, blind, []
+
+    def see(self, words):
+        from nova.actions.pointing import Blind
+
+        self.looked.append(words)
+        if self.blind:
+            raise Blind(self.blind)
+        return self.spot
+
+
+def test_where_is_with_no_row_rings_what_vision_saw():
+    world = SeeingWorld([MENU_BAR], Clock())
+    result, _, _ = run(world, picker(Choice(ask="Which menu?")), point=True)
+    assert result.exit == "done" and result.detail == "There: “Settings”"
+    assert world.ring == GEAR.target.box and world.looked == [WRAP]
+
+
+def test_where_is_a_spot_with_no_name_still_rings():
+    world = SeeingWorld([MENU_BAR], Clock(), spot=Row(0, Target(Box(1, 1, 9, 9), "", "button", "vision", None)))
+    result, _, _ = run(world, picker(None), point=True)
+    assert result.exit == "done" and result.detail == "There" and world.ring == Box(1, 1, 9, 9)
+
+
+def test_where_is_says_when_vision_cant_look():
+    from nova.actions.pointing import BLIND
+
+    world = SeeingWorld([MENU_BAR], Clock(), blind=BLIND)
+    result, _, _ = run(world, picker(None), point=True)
+    assert result.exit == "failed" and result.detail == BLIND and world.ring is None
+
+
+def test_where_is_with_nothing_seen_gives_up_as_before():
+    world = SeeingWorld([MENU_BAR], Clock(), spot=None)
+    result, _, _ = run(world, picker(None), point=True)
+    assert result.exit == "failed" and result.detail == GIVE_UP
+
+
+def test_a_row_the_model_picked_never_looks():
+    world = SeeingWorld([MENU_BAR], Clock())
+    run(world, picker(Choice(row=3)), point=True)
+    assert world.looked == []
+
+
+def test_guide_rings_the_spot_vision_found_and_waits_for_his_click():
+    world = SeeingWorld([MENU_BAR, EDIT_MENU], Clock(), [(1.0, "ring")])
+    result, _, _ = run(world, picker(None, Choice(done=True)))
+    assert result.did == ("Click “Settings”",) and world.acted == [] and world.looked == [WRAP]  # he clicked it
