@@ -178,8 +178,8 @@ class WindowsHands:
             self._rungs = ladder.done()
 
     def _resolve_click(self, s: Step, ctx: object, ladder: Ladder) -> object:
-        """Chrome in front: page map -> Chrome's own controls -> the model on the page rows -> numbers (fix F4); an
-        empty or unreadable page map -> the whole window through UI Automation. Any other window: ``locate``."""
+        """Chrome in front: page map -> Chrome's own controls -> the model on the page rows -> vision -> numbers (fix F4,
+        F6); an empty or unreadable page map -> the whole window through UI Automation. Any other window: ``locate``."""
         name, role, near = str(s.get("name") or ""), str(s.get("role") or ""), str(s.get("near") or "")
         if verb_for(s.get("button"), s.get("count")) != "click" or not self._chrome_front():
             return self._located_step(s, name, self.pointer.locate(self._front(), name, role, near, ladder=ladder,
@@ -215,14 +215,21 @@ class WindowsHands:
 
     def _missed_on_page(self, page: Step, name: str, ladder: Ladder, missed: NotOnPage | None = None) -> object:
         """The page map has elements, none named ``name``: the model picks one of its rows within what is left of the
-        click's 1.5 s, else numbers on the window (only with Chrome in front: they would land on another window)."""
+        click's 1.5 s, else vision looks at the window (fix F6), else numbers on it (only with Chrome in front: they
+        would land on another window)."""
         picked = self._page_pick(page, name, ladder)
         if picked is not None:
             return ladder.answer("model", picked)
         if missed is not None and not self._chrome_front():
             raise missed
+        win = self._front()
+        if self.pointer.can_see():  # vision (fix F6): the last rung before numbers
+            with ladder.rung("vision"):
+                seen = self.pointer.see(win, name)
+            if seen is not None:
+                return ladder.answer("vision", self._located_step(Step("ui_click", {"name": name}), name, seen))
         with ladder.rung("numbers"):
-            shown = self.pointer.miss(self._front(), name)
+            shown = self.pointer.miss(win, name)
         return ladder.answer(shown.method, shown)
 
     def _page_pick(self, page: Step, name: str, ladder: Ladder) -> Step | Pick | None:

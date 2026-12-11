@@ -337,6 +337,7 @@ class Brain:
                             warming=lambda: bus.publish(BrainProgress("warming", WARMING)),
                             warmed=lambda: bus.publish(BrainProgress("thinking")), status=self.status)
         self._hands.pointer.meaning = meaning.asker(self._tier1)  # click by meaning (Stage 07d)
+        self._hands.pointer.sight = meaning.looker(self._tier1)  # vision, the last rung before numbers (fix F6)
         self._hands.page_meaning = meaning.page_asker(self._tier1)  # Chrome's model rung (fix F4)
         self._hands.picker = task.model_picker(self._tier1)  # a task's next step (Stage 07d)
         # Every 15 s: the VRAM watch, keep_alive: plugged across AC / battery, the status every 30 s (fix F1). On AC

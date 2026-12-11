@@ -88,6 +88,13 @@ def test_nearest_clickable_climbs_from_an_icon_to_its_button():
     assert uitree.nearest_clickable([]) is None
 
 
+def test_a_password_field_under_the_point_marks_the_clickable_parent_secret():
+    field = uitree.Element(-1, "", 50020, (10, 10, 20, 20), frozenset(), secret=True)  # a part of it, not clickable
+    group = uitree.Element(-1, "Sign in", 50000, (0, 0, 100, 40), frozenset({"invoke"}))
+    assert uitree.nearest_clickable([field, group]).secret is True
+    assert uitree.nearest_clickable([group, field]).secret is False  # a password field above the click isn't hit
+
+
 class _World:
     """The recorder's Windows side, scripted: a press at a given tick, the window it lands in."""
 

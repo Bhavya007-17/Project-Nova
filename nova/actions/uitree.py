@@ -13,7 +13,7 @@ import logging
 import threading
 import time
 from ctypes import POINTER, byref, c_double, c_int, c_void_p, wintypes
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import native
 
@@ -247,8 +247,15 @@ AT_CLIMB = 6  # ancestors looked at above the element under a point (an icon ins
 
 def nearest_clickable(chain: list[Element]) -> Element | None:
     """The element a click at a point lands on: the first clickable one from the innermost up (``chain``), else the
-    innermost (its box and role are still what's there). None for an empty chain."""
-    return next((e for e in chain if e.clickable), chain[0] if chain else None)
+    innermost (its box and role are still what's there). None for an empty chain. A password field on the way up
+    makes it secret too: the click would land in that field (fix F6 never clicks one)."""
+    found = next((i for i, e in enumerate(chain) if e.clickable), 0 if chain else None)
+    if found is None:
+        return None
+    element = chain[found]
+    if not element.secret and any(e.secret for e in chain[:found]):
+        return replace(element, secret=True)
+    return element
 
 
 def element_at(automation: c_void_p, x: int, y: int, climb: int = AT_CLIMB) -> Element | None:

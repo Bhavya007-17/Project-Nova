@@ -144,6 +144,7 @@ def test_clicks_are_a_path_of_their_own():
     assert rows["click"].count == 2 and rows["click"].p50 == 500  # Chrome's ladder or no rung; the queue wait out
     assert rows["native click"].count == 1 and rows["native click"].p50 == 600  # UIA answered
     assert rows["click → numbers"].count == 1  # the numbers wait for him: no budget
+    assert "click → vision" not in rows
     assert rows["click tier 1 GPU"].p50 == 1400
     assert rows["(typed) click"].count == 1
     assert rows["ui_click"].count == 4 and rows["all commands"].count == 6
@@ -175,7 +176,7 @@ def test_shipped_budgets_are_spec_16():
     assert budgets.p95 == {
         "tier 0": 500, "tier 1 GPU": 1200, "tier 1 CPU": 2500,
         "session tier 0": 800, "session tier 1 GPU": 1500, "session tier 1 CPU": 2500,
-        "click": 1500, "native click": 1000, "dictation segment": 1000,
+        "click": 1500, "native click": 1000, "click rung vision": 1500, "dictation segment": 1000,
         TASK_PICK: 1500, TASK_STEP: 2000, GUIDE_RING: 800,
     }
 
@@ -259,3 +260,9 @@ def test_bad_since_or_budgets_file_is_a_usage_error(tmp_path, capsys):
 def test_plain_latency_has_no_budget_column(tmp_path, capsys):
     assert main(traces(tmp_path, [300] * 5)) == 0
     assert "budget" not in capsys.readouterr().out
+
+
+def test_a_click_vision_found_is_a_path_of_its_own():  # fix F6: after every other rung, not inside "click"
+    rows = {row.name: row for row in summarize([clicked(500, "page"), clicked(2300, "vision")])}
+    assert rows["click"].count == 1 and rows["click → vision"].p50 == 2300
+    assert rows["click rung vision"].count == 1

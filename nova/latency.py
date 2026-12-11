@@ -36,8 +36,9 @@ RUNG = "click rung "  # + a rung of a click's ladder (fix F4): what that rung co
 CLICK_BY = "click by "  # + the rung that answered ("nothing": the click failed): the whole ladder's ms
 # A click command's path row from the end of speech (fix F5): its budget is a click's, not its tier's. "click" = Chrome's
 # ladder (or a click from before F4), "native click" = UI Automation / OCR answered, "click → numbers" = no rung found
-# it and the numbers wait for him (no budget, like "asked first").
-CLICK, NATIVE_CLICK, NUMBERS_CLICK = "click", "native click", "click → numbers"
+# it and the numbers wait for him (no budget, like "asked first"), "click → vision" = vision found it (fix F6: every other
+# rung ran first, so no click budget; its own rung row "click rung vision" has one).
+CLICK, NATIVE_CLICK, NUMBERS_CLICK, VISION_CLICK = "click", "native click", "click → numbers", "click → vision"
 _CLICK_TYPES = frozenset({"ui_click", "page_click"})
 BUDGETS_FILE = paths.CONFIG / "latency_budgets.yaml"  # SPEC §16 as p95 per row (fix F5)
 _AGO = re.compile(r"(\d+)\s*([mhd])", re.IGNORECASE)
@@ -193,6 +194,8 @@ def _click_path(record: dict) -> str:
                      and isinstance(step.get("click_rung"), dict)), None) if isinstance(steps, list) else None
     if answered == "numbers":
         return NUMBERS_CLICK
+    if answered == "vision":
+        return VISION_CLICK
     return NATIVE_CLICK if answered in ("uia", "ocr") else CLICK
 
 
