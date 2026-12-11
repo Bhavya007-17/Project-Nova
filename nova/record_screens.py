@@ -1,7 +1,7 @@
 """`nova record-screens` (fix F6): his own screens, for `nova bench-vision` to score local vision on.
 
-The console names a target ("Spotify: click the shuffle button"); he clicks it in the real app, once. The click is
-the ground truth: where he clicked, and the UIA element under it (its box, role, whether it has a name). The
+The console names a target ("Spotify: click the shuffle button"); he gets there with plain clicks (tabs, popups, the
+Start menu: never an answer), then Ctrl+clicks it in the real app, once. The Ctrl+click is the ground truth: where he clicked, and the UIA element under it (its box, role, whether it has a name). The
 picture is the front window as Nova would grab it, from just *before* the click, while the mouse was at least
 ``AWAY_PX`` away (no hover highlight or tooltip giving the answer away). A click in his own console skips a target.
 
@@ -41,8 +41,10 @@ GRAB_S = 0.25  # one picture of the front window this often
 POLL_S = 0.01  # the mouse button, this often
 MAX_AGE_S = 3.0  # the picture kept is at most this old at the click
 FRAMES = 14  # pictures held (~3.5 s)
-TRIES = 3  # clicks on one target before it is skipped
+TRIES = 3  # Ctrl+clicks on one target before it is skipped
+SETTLE_S = 0.5  # after a plain click (a tab switch, a popup closed), no picture until the window has settled
 _VK_LBUTTON = 0x01
+_VK_CONTROL = 0x11
 
 
 @dataclass(frozen=True)
@@ -75,6 +77,7 @@ class World(Protocol):
     def wait(self, seconds: float) -> None: ...
     def cursor(self) -> tuple[int, int]: ...
     def pressed(self) -> bool: ...
+    def armed(self) -> bool: ...  # Ctrl is held: this click is the answer
     def window_at(self, point: tuple[int, int]) -> int: ...
     def front(self) -> int: ...
     def area(self, hwnd: int) -> native.Rect: ...
@@ -92,6 +95,13 @@ def slug(number: int, words: str) -> str:
 def load_targets(path: Path = TARGETS) -> list[Target]:
     rows = yaml.safe_load(path.read_text(encoding="utf-8")) or []
     return [Target(i, str(row["app"]), str(row["say"]), str(row.get("note", ""))) for i, row in enumerate(rows, 1)]
+
+
+def chosen(targets: Sequence[Target], *, start: int = 1, ids: Sequence[int] = ()) -> list[Target]:
+    """The targets to record: ``ids`` when given (redo just those), else from ``start`` on."""
+    if ids:
+        return [t for t in targets if t.id in set(ids)]
+    return [t for t in targets if t.id >= start]
 
 
 def pick(frames: Sequence[Frame], hwnd: int, area: native.Rect, click: tuple[int, int], scale: float, *,
@@ -132,11 +142,13 @@ def load_manifest(folder: Path) -> list[dict[str, Any]]:
 
 
 def _next_click(world: World, frames: deque[Frame]) -> tuple[int, int]:
-    """Grab the front window every ``GRAB_S`` until the left button goes down; where it went down."""
-    last, was_down, front = -math.inf, world.pressed(), 0
+    """Grab the front window every ``GRAB_S`` until a Ctrl+click (the answer) or a click in his console (skip);
+    where it went down. A plain click elsewhere is him getting there: the pictures so far go, and none is taken
+    until ``SETTLE_S`` after it."""
+    last, was_down, front, quiet_until = -math.inf, world.pressed(), 0, -math.inf
     while True:
         now = world.now()
-        if now - last >= GRAB_S:
+        if now - last >= GRAB_S and now >= quiet_until:
             last = now
             hwnd = world.front()
             if hwnd and hwnd != world.home:
@@ -150,7 +162,11 @@ def _next_click(world: World, frames: deque[Frame]) -> tuple[int, int]:
                     pass
         down = world.pressed()
         if down and not was_down:
-            return world.cursor()
+            point = world.cursor()
+            if world.armed() or world.window_at(point) == world.home:
+                return point
+            frames.clear()
+            quiet_until = world.now() + SETTLE_S
         was_down = down
         world.wait(POLL_S)
 
@@ -191,12 +207,19 @@ def record(targets: Sequence[Target], folder: Path, world: World, *, tries: int 
             manifest = merge(manifest, line)
             (folder / MANIFEST).write_text(json.dumps(manifest, indent=1), encoding="utf-8")
             kept += 1
-            world.say("  saved")
+            world.say(f"  saved: {_landed(element)} in {exe}  (wrong? run again with --ids {target.id})")
             break
         else:
             world.say("  skipped")
         frames.clear()
     return kept
+
+
+def _landed(element: uitree.Element | None) -> str:
+    """What a click hit, for his console: the role and whether it has a name, never the name."""
+    if element is None:
+        return "nothing UIA knows"
+    return f"{element.role or 'control'} ({'named' if element.name.strip() else 'no name'})"
 
 
 class _Desk:
@@ -217,6 +240,9 @@ class _Desk:
 
     def pressed(self) -> bool:
         return bool(native.user32.GetAsyncKeyState(_VK_LBUTTON) & 0x8000)
+
+    def armed(self) -> bool:
+        return bool(native.user32.GetAsyncKeyState(_VK_CONTROL) & 0x8000)
 
     def window_at(self, point: tuple[int, int]) -> int:
         with native.dpi_aware():
@@ -254,9 +280,9 @@ class _Desk:
         print(text, flush=True)
 
 
-def main(*, start: int = 1, list_only: bool = False) -> int:
+def main(*, start: int = 1, list_only: bool = False, ids: Sequence[int] = ()) -> int:
     try:
-        targets = [t for t in load_targets() if t.id >= start]
+        targets = chosen(load_targets(), start=start, ids=ids)
     except (OSError, ValueError, KeyError, yaml.YAMLError) as error:
         print(f"Can't read {TARGETS.name}: {error}")
         return 1
@@ -264,9 +290,10 @@ def main(*, start: int = 1, list_only: bool = False) -> int:
         for target in targets:
             print(f"{target.id:2d}  {target.app}: {target.say}" + (f"  ({target.note})" if target.note else ""))
         return 0
-    print(f"{len(targets)} things to click, about {len(targets) * 8 / 60:.0f} minutes. For each: bring the app to the "
-          "front, wait a second with the mouse off the target, then click it once.\nClick this window to skip one; "
-          "Ctrl+C here to stop (what you kept is saved; --start N carries on).\n", flush=True)
+    print(f"{len(targets)} things to click, about {len(targets) * 10 / 60:.0f} minutes. For each: get there with plain "
+          "clicks (switch tabs, close popups, open the app: none of them counts), rest the mouse off the target for a "
+          "second, then hold Ctrl and click it once.\nClick this window to skip one; Ctrl+C here to stop (what you "
+          "kept is saved; --start N carries on, --ids N N redoes some).\n", flush=True)
     try:
         kept = record(targets, SCREENS, _Desk())
     except KeyboardInterrupt:

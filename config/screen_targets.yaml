@@ -9,10 +9,10 @@
 - {app: Spotify, say: the lyrics button}
 - {app: Spotify, say: the home button}
 - {app: Spotify, say: the bell}
-- {app: Spotify, say: the full screen button}
-- {app: YouTube, say: the settings gear on the video, note: a video page in Chrome}
-- {app: YouTube, say: the captions button}
-- {app: YouTube, say: the theater mode button}
+- {app: Spotify, say: the full screen button, note: in the player bar at the bottom right}
+- {app: YouTube, say: the settings gear on the video, note: a video page in Chrome; rest the mouse on the video so its bar shows}
+- {app: YouTube, say: the captions button, note: rest the mouse on the video so its bar shows}
+- {app: YouTube, say: the theater mode button, note: rest the mouse on the video so its bar shows}
 - {app: YouTube, say: the microphone next to search}
 - {app: YouTube, say: the YouTube logo, note: this one leaves the video}
 - {app: Gmail, say: the settings gear, note: Gmail inbox in Chrome}
@@ -42,4 +42,4 @@
 - {app: Paint, say: the fill bucket}
 - {app: Paint, say: the eraser}
 - {app: Paint, say: the text tool}
-- {app: Paint, say: the color picker}
+- {app: Paint, say: the color picker, note: the eyedropper in Tools}

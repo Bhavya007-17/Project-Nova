@@ -98,9 +98,11 @@ def test_a_password_field_under_the_point_marks_the_clickable_parent_secret():
 class _World:
     """The recorder's Windows side, scripted: a press at a given tick, the window it lands in."""
 
-    def __init__(self, presses, home=1, hwnd=7):
+    def __init__(self, presses, home=1, hwnd=7, plain=()):
         self.ticks = 0
         self.presses = dict(presses)  # tick -> (x, y)
+        self.plain = set(plain)  # ticks whose click has no Ctrl: getting there, never an answer
+        self.grabbed_at = []
         self.home, self.hwnd = home, hwnd
         self.cursor_at = (300, 200)
         self.down = False
@@ -119,6 +121,9 @@ class _World:
         down = self.ticks in self.presses
         return down
 
+    def armed(self):
+        return self.ticks not in self.plain
+
     def window_at(self, point):
         return self.home if point == (0, 0) else self.hwnd
 
@@ -135,6 +140,7 @@ class _World:
         return "Spotify.exe"
 
     def grab(self, area):
+        self.grabbed_at.append(self.now())
         return Shot(0, 0, 400, 300, bytes(400 * 300 * 4))
 
     def element_at(self, point):
@@ -166,3 +172,27 @@ def test_record_asks_again_when_no_frame_has_the_cursor_away(tmp_path):
 def test_png_of_a_shot_is_rgb():
     shot = Shot(0, 0, 2, 1, bytes([1, 2, 3, 255, 4, 5, 6, 255]))
     assert np.array_equal(rec.rgb(shot), np.array([[[3, 2, 1], [6, 5, 4]]], dtype=np.uint8))
+
+
+def test_plain_clicks_get_there_and_only_a_ctrl_click_is_the_answer(tmp_path):
+    # a tab switch at tick 20 and a popup closed at tick 30 (plain), then Ctrl+click on the target at tick 80
+    world = _World({20: (25, 25), 30: (40, 40), 80: (30, 30)}, plain={20, 30})
+    rec.record([rec.Target(1, "Spotify", "the shuffle button")], tmp_path, world, tries=1)
+    manifest = json.loads((tmp_path / rec.MANIFEST).read_text(encoding="utf-8"))
+    assert [e["click"] for e in manifest] == [[30, 30]]  # no try used up by the plain clicks
+    # the picture is from after the last plain click had settled, never from before it
+    assert manifest[0]["age_ms"] <= round((80 - 30) * 50 - rec.SETTLE_S * 1000)
+    assert not any(30 * 0.05 < t < 30 * 0.05 + rec.SETTLE_S for t in world.grabbed_at)  # (one at the click is dropped)
+
+
+def test_a_saved_click_says_what_it_landed_on_but_not_its_name(tmp_path):
+    world = _World({20: (25, 25)})
+    rec.record([rec.Target(1, "Spotify", "the shuffle button")], tmp_path, world)
+    saved = next(line for line in world.lines if "saved" in line)
+    assert "button" in saved and "Spotify.exe" in saved and "Shuffle" not in saved
+
+
+def test_chosen_targets_by_start_or_by_ids():
+    targets = [rec.Target(i, "Spotify", f"thing {i}") for i in range(1, 6)]
+    assert [t.id for t in rec.chosen(targets, start=3)] == [3, 4, 5]
+    assert [t.id for t in rec.chosen(targets, ids=(4, 2, 9))] == [2, 4]
