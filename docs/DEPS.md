@@ -89,7 +89,7 @@ One line each: what, version, why. Ask before adding anything over ~50 MB or a n
   | 1024 | 27/40 (67.5 %) | 8/13 | 1111 | 1313 | 696 | fail (hits) |
   | 1280 | 28/40 (70.0 %) | 7/13 | 1453 | 1751 | 1015 | fail (hits, p95) |
 
-  Cold: ready + first look 7.1 s. VRAM 3.76 GB with the projector (the governor counts 3.96 GB). Misses cluster on Chrome's toolbar (0-1/3) and Spotify (2-3/7, several 1000+ px off); 4 more land within 50 logical px of the right control. Counting those as hits it is still 77.5 % at best. A stays off (`llm.vision: false`).
+  Cold: ready + first look 7.1 s. VRAM 3.76 GB with the projector (the governor counts 3.96 GB). Misses cluster on Chrome's toolbar (0-1/3) and Spotify (2-3/7, several 1000+ px off); near misses with a UIA box landed on the next control over (a wrong click). Three without a box were 26-33 logical px off, against the 24 px allowed: counting them as hits it is still 77.5 % at best. A stays off (`llm.vision: false`).
 
 ## Outside Python (already on this laptop)
 - **uv** ≥ 0.12 recommended — 0.11 makes venvs whose `pythonw.exe` is a console exe (uv #19226); `nova doctor` checks this. The first `uv` on PATH here is a pip install (Python 3.11 Scripts); a second 0.11.19 sits in `~/.local/bin`.
