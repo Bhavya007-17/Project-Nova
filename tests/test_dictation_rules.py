@@ -161,7 +161,26 @@ def test_nothing_said():
     ("That's it, stop dictation.", ("That's it", True)),
     ("And dictation.", ("", True)),  # "end dictation", as speech-to-text heard it
     ("Nova, stop.", ("", True)),
+    # fix F7, said live: "dictation mode" is how he names it, "end session" and a bare "stop" are how he ends it
+    ("Stop dictation mode.", ("", True)),
+    ("End dictation mode.", ("", True)),
+    ("Exit dictation mode.", ("", True)),
+    ("Exit dictation.", ("", True)),
+    ("Turn off dictation mode.", ("", True)),
+    ("Dictation mode off.", ("", True)),
+    ("End session.", ("", True)),
+    ("End the session.", ("", True)),
+    ("Stop session.", ("", True)),
+    ("That's it, end session.", ("That's it", True)),
+    ("And session.", ("", True)),  # "end session", as speech-to-text may hear it
+    ("Stop.", ("", True)),
+    ("Stop now.", ("", True)),
+    ("Stop dictation mode, end session.", ("", True)),
     ("We tested speech, and dictation.", ("We tested speech, and dictation.", False)),
+    ("I want to end the session", ("I want to end the session", False)),
+    ("Dictation mode is on.", ("Dictation mode is on.", False)),
+    ("The bus will stop.", ("The bus will stop.", False)),
+    ("They were in session.", ("They were in session.", False)),
     ("I want to stop the dictation", ("I want to stop the dictation", False)),
     ("Please don't stop dictation software.", ("Please don't stop dictation software.", False)),
 ])

@@ -376,14 +376,20 @@ def parse(said: str) -> Parsed:
 
 # --- stop -----------------------------------------------------------------------------------------------------------
 
-_STOPS = (("stop", "dictation"), ("stop", "dictating"), ("stop", "the", "dictation"), ("end", "dictation"),
-          ("end", "dictating"), ("end", "the", "dictation"), ("finish", "dictation"), ("dictation", "off"),
-          ("turn", "off", "dictation"), ("turn", "off", "the", "dictation"), ("turn", "dictation", "off"),
-          ("stop", "typing"))
-# Only when that's all he said: "end dictation" comes out of speech-to-text as "And dictation." (seen live), and
-# "Nova, stop".
+_STOP_PHRASES = (("stop", "dictation"), ("stop", "dictating"), ("stop", "the", "dictation"), ("end", "dictation"),
+                 ("end", "dictating"), ("end", "the", "dictation"), ("finish", "dictation"), ("dictation", "off"),
+                 ("turn", "off", "dictation"), ("turn", "off", "the", "dictation"), ("turn", "dictation", "off"),
+                 ("exit", "dictation"), ("stop", "typing"),
+                 # fix F7, said live: "end session" ends it, as a sentence of its own
+                 ("end", "session"), ("end", "the", "session"), ("stop", "session"), ("stop", "the", "session"))
+# Each "dictation" one also with "mode" after it (fix F7: "stop dictation mode", said live).
+_STOPS = tuple(variant for phrase in _STOP_PHRASES for variant in (
+    phrase, *(phrase[:i + 1] + ("mode",) + phrase[i + 1:] for i, word in enumerate(phrase) if word == "dictation")))
+# Only when that's all he said: "end dictation" comes out of speech-to-text as "And dictation." (seen live),
+# "Nova, stop", and a bare "Stop." (fix F7, said live to end it).
 _STOPS_ALONE = frozenset({("and", "dictation"), ("and", "dictating"), ("and", "the", "dictation"), ("in", "dictation"),
-                          ("nova", "stop"), ("stop", "nova"), ("nova", "end"), ("okay", "stop", "dictation")})
+                          ("nova", "stop"), ("stop", "nova"), ("nova", "end"), ("okay", "stop", "dictation"),
+                          ("and", "session"), ("stop",)})
 _STOP_TAIL = frozenset({"please", "now", "thanks", "thank", "you"})
 
 
@@ -408,7 +414,9 @@ def split_stop(said: str) -> tuple[str, bool]:
         head = said[:cut]
         if head.strip() and not re.search(r"[,.;:!?—–-]\s*$", head):
             return said, False  # "I want to stop the dictation": talk, not a command
-        return head.rstrip().rstrip(",;:—–-").rstrip(), True
+        head = head.rstrip().rstrip(",;:—–-").rstrip()
+        rest, again = split_stop(head)  # "Stop dictation mode, end session.": two ways of saying it, neither typed
+        return (rest if again else head), True
     return said, False
 
 

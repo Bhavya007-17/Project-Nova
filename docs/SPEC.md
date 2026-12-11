@@ -235,7 +235,7 @@ Tags and grid live in their own click-through, capture-excluded window and disap
 - **claude.ai / chatgpt.com:** fallback handoff targets when the desktop apps can't be driven, or for a second parallel job.
 
 ## 11. Dictation
-- **Start:** "type this…", "write…", "start dictation", "start typing", "dictation mode", "type" alone (said to Nova, never from always-listening), double-tap Copilot, or a plan like "open a Google Doc and type this…". **End:** "stop dictation", Copilot tap, 10 s of silence.
+- **Start:** "type this…", "write…", "start dictation", "start typing", "dictation mode", "type" alone (said to Nova, never from always-listening), double-tap Copilot, or a plan like "open a Google Doc and type this…". **End:** "stop dictation" (also "stop dictation mode", "exit dictation", "end session", or "stop" said alone), Copilot tap, 10 s of silence.
 - **Per segment** (VAD pause ≥ 600 ms):
   1. STT.
   2. Rules: spoken commands ("new line", "new paragraph", "scratch that" = delete last segment, "delete that", punctuation words when said explicitly); filler removal (um / uh / erm; "like" / "you know" only when clearly filler); self-corrections ("Tuesday, no wait, Wednesday" → "Wednesday").
