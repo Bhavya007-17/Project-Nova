@@ -267,7 +267,7 @@ def test_see_is_vision_as_a_row_numbered_zero():
 
 
 def test_see_is_blind_when_vision_cant_run():
-    from nova.actions.pointing import BLIND, Blind
+    from nova.actions.pointing import Blind
 
     pointer = FakePointer()
     pointer.sight_ready = False
