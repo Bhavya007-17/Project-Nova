@@ -34,6 +34,7 @@ def test_defaults_follow_spec():
     assert (s.audio.name_window_s, s.audio.short_s) == (1.25, 2.5)
     assert s.ollama.url == "http://127.0.0.1:11434"
     assert s.logs.transcripts is True
+    assert s.llm.vision is True  # fix F6: on by his choice (2026-12-11), below the 85 % bar
 
 
 def test_default_yaml_parses_to_defaults():

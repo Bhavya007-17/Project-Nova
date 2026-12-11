@@ -86,7 +86,7 @@ class looker:  # lower case: used like the asker functions, meaning.looker(tier1
         self._tier1 = tier1
 
     def on(self) -> bool:
-        """``llm.vision``: off = no look and no word about the GPU (nothing has passed ``nova bench-vision``)."""
+        """``llm.vision`` (on by default since 2026-12-11): off = no look and no word about the GPU."""
         return self._tier1.llm.vision
 
     def ready(self) -> bool:

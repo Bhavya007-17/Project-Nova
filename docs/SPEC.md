@@ -200,7 +200,7 @@ He can't point, so Nova has to find the thing. In order, stopping at the first t
    - **What the model sees:** the window as numbered rows (≤ 60 named, visible, enabled controls; OCR lines when UIA gives few), sent to the planner model with the user's words — the native twin of the page rows Tier 1 already reads.
    - **What it answers:** a row number, never a pixel.
    - **Confident (≥ 0.7) and one row** → risk check → act. Otherwise → numbers on the rows it named.
-1c. **By sight (fix F6).** The last rung before numbers, only when steps 1–1b found no row and the planner model is already on the GPU with its vision projector (`llm.vision`, off until a model passes `nova bench-vision`: on 2026-12-11 none did, the best being 70 % for the 4B's projector and 75 % for MAI-UI-2B against the 85 % bar; table in DEPS).
+1c. **By sight (fix F6).** The last rung before numbers, only when steps 1–1b found no row and the planner model is already on the GPU with its vision projector (`llm.vision`, on by default: on 2026-12-11 no model reached `nova bench-vision`'s 85 % bar and he chose to turn it on anyway; the 4B's own projector at 1024 px, 67.5 % of 40, table in DEPS).
    - **Order:** Chrome: page map → Chrome's controls → model picks a page row → **sight** → numbers. Elsewhere: UIA → OCR → meaning → **sight** → numbers.
    - **What the model sees:** the window in front, clipped to its monitor and shrunk to 1280 px on the long side, held in memory as a PNG with the user's words. It answers one point (0–1000 on each side), never a row.
    - **Guards:** UIA at that point must find a clickable control that is not a password field (or inside one), else no click. Its name goes through the risk check like any click. A ring shows on the spot 300 ms before the click, and a click that changes nothing fails.
@@ -220,7 +220,7 @@ Tags and grid live in their own click-through, capture-excluded window and disap
 - In Windows Settings, Control Panel, UAC and credential dialogs only guide mode runs (§14).
 - When the loop gives up it asks "Show me?" (§12).
 
-**Not built:** a separate screenshot detector for icons (OmniParser v2 `icon_detect`, AGPL-3.0 weights). Step 1c is built for that gap with the planner model's own vision projector (fix F6), only as a fallback, never ahead of steps 1–1b. It is off, because no model passed the bench.
+**Not built:** a separate screenshot detector for icons (OmniParser v2 `icon_detect`, AGPL-3.0 weights). Step 1c covers that gap with the planner model's own vision projector (fix F6), only as a fallback, never ahead of steps 1–1b.
 
 ## 9. Chrome extension + bridge
 - MV3, unpacked, stable ID via manifest `key`. Permissions: tabs, scripting, nativeMessaging, storage; host permissions `<all_urls>`.

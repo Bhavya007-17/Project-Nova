@@ -73,6 +73,10 @@ def test_to_units_is_the_inverse_of_to_screen():
     assert eyes.to_units(eyes.to_screen((333, 777), frame), frame) == (333, 777)
 
 
+def test_the_picture_is_1024_px_long():
+    assert eyes.LONG_SIDE == 1024  # bench 2026-12-11: 1280 px had p95 1,751 ms, over the 1.5 s budget
+
+
 def test_resize_shrinks_to_the_long_side():
     rgb = np.zeros((1096, 1936, 3), dtype=np.uint8)
     rgb[:, 968:] = 255  # right half white

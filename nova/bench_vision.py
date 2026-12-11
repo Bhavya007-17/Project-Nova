@@ -5,7 +5,8 @@ Each recorded picture is shrunk to each long side asked for, sent once, and the 
 - a hit lands inside the box of the control he clicked (UIA, at the click), or within 24 logical px of his click
   when there was no usable box (text, a pane, a box covering most of the window);
 - time is what the click rung would pay: shrink + PNG, then the request (the picture read + ~17 tokens out).
-The rule (F6): >= 85 % hits and p95 <= 1.5 s, else the next candidate (or no vision rung at all).
+The rule (F6): >= 85 % hits and p95 <= 1.5 s, else the next candidate (or no vision rung at all). None passed
+(2026-12-11); he turned A on anyway, at 1024 px (docs/DEPS.md).
 
 Results go to ``fixtures/screens/bench.json`` (ids, points, ms — no pictures, no words); nothing leaves the laptop.
 """

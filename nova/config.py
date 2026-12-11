@@ -94,7 +94,7 @@ class Llm:
     runtime: str = "auto"  # auto | ollama | llama-server (auto: llama-server, Ollama when it can't run)
     keep_alive: str = "10m"  # unload after this long unused; "plugged": warm on AC, 10m on battery (nova.power)
     headroom_gb: float = 1.0  # the GPU needs the model + this much free VRAM, else the CPU model runs
-    vision: bool = False  # the GPU model loads its vision projector: clicks by sight (fix F6); off until a model passes
+    vision: bool = True  # the GPU model loads its vision projector: clicks by sight (fix F6); on by his choice, 2026-12-11
     timeout_s: float = 8.0
     simulate_free_vram_gb: float | None = None  # testing: pretend only this much VRAM is free
 
@@ -154,7 +154,7 @@ llm:
                            # (about 0.3 s faster per request); Ollama itself when that can't start
   keep_alive: 10m          # unload the model after this long unused. plugged = stay warm on AC, 10m on battery
   headroom_gb: 1.0         # GPU only if the model + this much VRAM is free
-  vision: false            # the GPU model can also look at the screen (~0.9 GB more VRAM); off until one passes bench-vision
+  vision: true             # the GPU model can also look at the screen (~0.9 GB more VRAM, ~2 s more to load). false = never looks
   timeout_s: 8.0
   # simulate_free_vram_gb: 0.5   # testing: pretend only this much VRAM is free
 

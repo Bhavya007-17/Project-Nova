@@ -21,7 +21,7 @@ from typing import Any
 import numpy as np
 
 UNITS = 1000  # the model's coordinate range, both axes
-LONG_SIDE = 1280  # the picture's long side (bench-vision: accuracy vs ms)
+LONG_SIDE = 1024  # the picture's long side: 1280 px hit 1 more of 40 but its p95 was 1,751 ms (bench 2026-12-11)
 RING_HALF = 24  # the ring around a point, and the bench's "close enough" with no box: logical px (100 %)
 
 SYSTEM = "You are a helpful assistant."
