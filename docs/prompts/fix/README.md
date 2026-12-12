@@ -2,7 +2,7 @@
 
 Nova got slow and stopped hearing him after 07a–07e. `DIAGNOSIS.md` (next to this file) has the measured causes from his laptop's logs, Nov 2–28. These stages fix them before any new feature. Each one fits in one Claude Code session.
 
-**Status (2026-12-10):** F1 (PR #36), F1b (#38), F2 (#39), F3 (#40) and F4 (#41) are merged, each after its live demo; #37 put talk sessions back on the usual island faces. F4b (#42) turned talk sessions off: one command per name or key. F5 is closed without its live runs, his call: `config/latency_budgets.yaml` and `nova latency --since <time> --check` are built and green on the demo traces, and the docs are true. The 30-min soak with commands, the live script and F4b's demo run together in F7; the `stable-2026-12` tag waits for them. Open from F4: a one-word clause once made the model press `media:play`.
+**Status (2026-12-11):** F1 (PR #36), F1b (#38), F2 (#39), F3 (#40) and F4 (#41) are merged, each after its live demo; #37 put talk sessions back on the usual island faces. F4b (#42) turned talk sessions off: one command per name or key. F5 (#43) is closed without its live runs, his call: `config/latency_budgets.yaml` and `nova latency --since <time> --check` are built and green on the demo traces, and the docs are true. F6 (#44) is merged without its live demo: no model reached the 85 % bar (qwen3.5:4b's projector 67.5 %, MAI-UI-2B 75 %), and he turned vision on anyway with the 4B's projector at 1024 px. **Next: F7** (`F7-live-runs.md`): the 30-min soak with commands, F5's live script, F4b's demo and F6's demo, then the `stable-2026-12` tag. Open from F4: a one-word clause once made the model press `media:play`.
 
 ## Bhavya's decisions: settled
 - **Base:** `main` @ `5862457` (F1 + #37). `stage-01a-eval-layout`, `mac_shaashwat_test` and `docs/next-stage-prompts` are parked. Don't merge, cherry-pick or follow them in this track.
@@ -13,8 +13,8 @@ Nova got slow and stopped hearing him after 07a–07e. `DIAGNOSIS.md` (next to t
 - **Other apps keep their volume** (F4b): the laptop's own speakers don't drown him; F4's turn-down ran only for talks.
 - **The model stays loaded while the laptop is plugged in** (`llm.keep_alive: plugged`, F1). It steps aside when the GPU fills up. On battery it unloads after 10 min.
 - **All of 07c, 07d and 07e stays on.**
-- **Vision is in (F6):** local only. The approach and model are picked by measuring on his own screens.
-- **Model:** `qwen3.5:4b` stays the brain: 94.9 % of his phrasings in his bench (`docs/DEPS.md`), against 62.4 % for `qwen3.5:2b` and `gemma4:e2b` and 86.1 % for `qwen2.5:7b`. Warm p50 469–498 ms through Ollama 0.40.19's llama-server (F1). A second model comes only if F6's bench says so.
+- **Vision is on (F6, 2026-12-11):** local only, the last rung before numbers, GPU only. `qwen3.5:4b`'s own projector in the same llama-server at 1024 px (`llm.vision: true` as shipped): 67.5 % of his 40 screens, p95 1,313 ms, below the 85 % bar; he took it anyway. MAI-UI-2B was benched (75 % at best, no better on controls with no name) and deleted. Table in `docs/DEPS.md`.
+- **Model:** `qwen3.5:4b` stays the brain: 94.9 % of his phrasings in his bench (`docs/DEPS.md`), against 62.4 % for `qwen3.5:2b` and `gemma4:e2b` and 86.1 % for `qwen2.5:7b`. Warm p50 469–498 ms through Ollama 0.40.19's llama-server (F1). One model: F6's bench found no second one worth its VRAM.
 
 ## His settings
 His choices above are in his own settings file, not in git:
@@ -29,20 +29,21 @@ His choices above are in his own settings file, not in git:
 | `F2-ears.md` | **Done** (PR #39): background audio decoded nonstop, prefetch on chatter, the hook dropped under load, mic surprises | A podcast plays for 10 min, then "Nova, …" works the first time; the Copilot key still types "e" |
 | `F3-sessions.md` | **Done** (PR #40): holds open sessions too; chatter does nothing and asks nothing; dictation inside a session; the 07b context mix | A 2-minute session with chatter in the middle |
 | `F4-clicks.md` | **Done** (PR #41): "forty hours" vs "40 hours"; the slow UI Automation detour in Chrome | Clicks in Chrome land in ≤ 1.5 s |
-| `F4b-one-command.md` | **Built** (PR #42; its demo runs in F7): sessions off, his call after F4: the island stayed up and showed everything said in the room | 5 min of music and talk with no words on the island; "Nova, open Notepad and type hi" is one command; a run of commands needs the name once |
-| `F5-gate.md` | **Closed** (live runs moved to F7, his call): stages merged without their live demo | 30-min soak + live script + docs + a stable tag |
-| `F6-eyes.md` | Things on screen with no name to click | "click the shuffle button", "where's the settings gear?" |
+| `F4b-one-command.md` | **Done** (PR #42; its demo runs in F7): sessions off, his call after F4: the island stayed up and showed everything said in the room | 5 min of music and talk with no words on the island; "Nova, open Notepad and type hi" is one command; a run of commands needs the name once |
+| `F5-gate.md` | **Closed** (PR #43; live runs moved to F7, his call): stages merged without their live demo | 30-min soak + live script + docs + a stable tag |
+| `F6-eyes.md` | **Done** (PR #44; its demo runs in F7): things on screen with no name to click; vision on below the bar, his call | "click the shuffle button", "where's the settings gear?" |
+| `F7-live-runs.md` | **Next:** the live runs F4b, F5 and F6 merged without; fix only what they break; tag `stable-2026-12` | F6's demo, F4b's demo, F5's live script, the 30-min soak, `nova latency --check` green |
 
-F1b → F5 in order. F4 needs only F1b, so it can move up if clicks bother him most. F6 only after F5 is merged (the tag waits for F7's live runs).
+F1 → F6 are merged; F7 is the last stage of the track.
 
-**After the track:** the main track resumes (`docs/prompts/README.md`). 07f (dictation context) and 09b (integrations) were added on 2026-12-02. Both wait for F5's tag.
+**After the track:** the main track resumes (`docs/prompts/README.md`). 07f (dictation context) and 09b (integrations) were added on 2026-12-02. Both wait for the `stable-2026-12` tag (F7). The dormant talk code goes in a cleanup stage about a week after F4b.
 
 ## Running a stage
 1. PowerShell in `C:\dev\nova`, run `claude`, then `/clear`.
 2. Use one plain session. No Foreman, no sub-agents, no worktrees: 07b–07e lost the thread over dozens of context compactions.
-3. Paste this (replace `F1b-loose-ends` with the stage's file name):
+3. Paste this (replace `F7-live-runs` with the stage's file name):
    ```
-   Read CLAUDE.md, docs/SPEC.md, docs/GOTCHAS.md, docs/prompts/fix/README.md and docs/prompts/fix/DIAGNOSIS.md, then docs/prompts/fix/F1b-loose-ends.md. Before writing code:
+   Read CLAUDE.md, docs/SPEC.md, docs/GOTCHAS.md, docs/prompts/fix/README.md and docs/prompts/fix/DIAGNOSIS.md, then docs/prompts/fix/F7-live-runs.md. Before writing code:
    1. Open every file the prompt names. Check each "What is already there" line against today's code and list what moved.
    2. Do the prompt's "Probe first" on this laptop and show me the numbers.
    3. Write the plan: files, order, the tests you write first, what you measure before and after, and anything in the prompt you think is wrong (say why).

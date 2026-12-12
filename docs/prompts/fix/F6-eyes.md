@@ -1,8 +1,10 @@
 # Fix F6: eyes (local vision as a fallback)
 
-**Read:** CLAUDE.md, SPEC §8, §9, §14, §15, §16; GOTCHAS "Local LLM (Ollama 0.30–0.40)", "Control anything (07c)", "Guide + loop (07d)", "Chrome extension"; `docs/prompts/07c-control-anything.md`, `07d-guide-and-loop.md`; `DIAGNOSIS.md` "Local screen understanding". Needs F1b–F5 merged and `stable-2026-12` tagged.
+**Read:** CLAUDE.md, SPEC §8, §9, §14, §15, §16; GOTCHAS "Local LLM (Ollama 0.30–0.40)", "Control anything (07c)", "Guide + loop (07d)", "Chrome extension"; `docs/prompts/07c-control-anything.md`, `07d-guide-and-loop.md`; `DIAGNOSIS.md` "Local screen understanding". Needs F1b–F5 merged (the `stable-2026-12` tag turned out not to be needed: it waits for F7).
 **Goal:** Nova can click things that have no usable name (icon-only buttons, drawn UIs) and answer "where's X?" with a ring. All of it is local and fast, and it only runs when the page map and UI Automation have nothing.
 **Branch:** `fix/f6-eyes` from `origin/main`.
+
+**Status (2026-12-11): merged (PR #44) without its live demo, which runs in F7.** Built: `nova record-screens`, `nova bench-vision`, `nova/brain/eyes.py`, the vision rung, "where is" rings and the task-loop first pick. No candidate met the rule: A (the 4B's projector) 67.5 % at 1024 px (p95 1,313 ms), B (MAI-UI-2B, downloaded with his OK) 75 % at best, C doesn't fit in 8 GB (estimate). He chose A anyway, on by default at 1024 px: on the 13 controls with no name, which is what the rung really sees, A and B both hit 8. Table in `docs/DEPS.md`; the MAI-UI files are deleted.
 
 **His decision (2026-12-01):** vision is in. The approach and the model are picked by measuring on his own screens. This lifts AGENTS non-negotiable 2 ("No vision model in v1"); update it in this stage.
 
