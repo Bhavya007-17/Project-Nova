@@ -4,6 +4,14 @@
 **Goal:** run on his laptop the live checks that F4b, F5 and F6 merged without. Fix only what they break. Then tag `stable-2026-12`, the version to roll back to.
 **Branch:** `fix/f7-live-runs` from `origin/main`, for the fixes and the docs. If nothing breaks, the branch carries only the docs.
 
+**Status (2026-12-11): paused after its first live runs, his call; F8 (`F8-see-any-app.md`) comes first, then the rest of these runs and the tag.** Fixed on this branch, each found live:
+- **Vision never clicked:** UI Automation's element-at-point answers the whole window in Spotify, Chrome and other Chromium/Electron apps, so every point was refused and the click ended in numbers. The control under the point now comes from the snapshot the click already took; a window with no controls at all (WhatsApp) is clicked at the point itself; password fields are still refused.
+- **His call:** vision right after the names miss. Other windows: uia → vision → ocr → meaning → numbers. Chrome: page → chrome_ui → vision → model → numbers.
+- **A half-built Chromium tree** (Spotify: 4 controls, then 159) is asked again on a miss.
+- **Dictation kept typing** "Stop dictation mode.", "End session." and "Stop.": all three are stop phrases now.
+
+Seen working live: Spotify shuffle (UIA, after the re-ask), three vision clicks (1.9–2.5 s a rung on battery, over the 1.5 s budget: retime plugged in), "open Notepad and type …" (STT missed a two-word "type hi" first), dictation, two "where is" rings, "show numbers". **Not good enough:** he says vision still can't see icons in his other apps (wrong rings). That is F8's job. Left here: the rest of F4b's demo, F5's live script, the soak, `nova latency --check`, docs, the tag.
+
 Why this stage exists: F4b (#42), F5 (#43) and F6 (#44) were merged without their live runs, his call each time. Until they run, nobody has seen one-command mode, the latency budgets or vision work on his laptop with his voice.
 
 ## What is already there (`main` @ `c0b8c45`, 2026-12-11; find things by name)

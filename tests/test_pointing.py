@@ -803,7 +803,7 @@ def seeing(at=SHUFFLE, point=(500, 500), elements=ROW, frame=FRAME, error=None):
     return pointer, focus, events, grabbed
 
 
-def test_vision_runs_last_and_finds_the_control_at_its_point():
+def test_vision_runs_right_after_a_name_misses_and_finds_the_control_at_its_point():  # fix F7: first, not last
     from nova.actions.ladder import Ladder
 
     pointer, focus, events, grabbed = seeing()
@@ -813,16 +813,21 @@ def test_vision_runs_last_and_finds_the_control_at_its_point():
     assert found.target.box.centre == (500, 400) and found.hwnd == WIN.hwnd
     assert grabbed == [FRAME] and focus.asked == [(500, 400)]
     assert pointer.sight.calls[0] == ("shuffle button", b"\x89PNG\r\n\x1a\n")
-    assert ladder.done().answered == "vision" and [n for n, _ in ladder.done().ms] == ["uia", "ocr", "vision"]
+    assert ladder.done().answered == "vision" and [n for n, _ in ladder.done().ms] == ["uia", "vision"]
     assert shown(events) == []
 
 
-def test_vision_comes_after_the_model_and_never_before_a_name():
+def test_vision_never_looks_when_a_name_matched_and_the_old_rungs_follow_a_look_that_found_nothing():
+    from nova.actions.ladder import Ladder
+
     pointer, _, _, _ = seeing()
     assert pointer.locate(WIN, "open").target.source == "uia"  # a name matched: no picture taken
-    pointer.meaning = Meaning((2, 0.9))
-    assert pointer.locate(WIN, "the one that loads a file").target.name == "Open"  # meaning answered
     assert pointer.sight.calls == []
+    pointer, _, _, _ = seeing(point=None)  # the look had no answer: OCR, then the model reads the names
+    pointer.meaning = Meaning((2, 0.9))
+    ladder = Ladder()
+    assert pointer.locate(WIN, "the one that loads a file", ladder=ladder).target.name == "Open"
+    assert [n for n, _ in ladder.done().ms] == ["uia", "vision", "ocr", "meaning"]
 
 
 def test_several_matches_ask_which_one_without_vision():
@@ -843,7 +848,7 @@ def test_a_point_on_nothing_clickable_or_a_password_field_shows_numbers(at):
     pointer, _, events, _ = seeing(at=at)
     ladder = Ladder()
     assert pointer.locate(WIN, "shuffle", ladder=ladder).method == "numbers"
-    assert [n for n, _ in ladder.done().ms] == ["uia", "ocr", "vision", "numbers"]
+    assert [n for n, _ in ladder.done().ms] == ["uia", "vision", "ocr", "numbers"]
     assert len(shown(events)[-1].tags) == 3
     pointer.hide()
 
@@ -902,3 +907,93 @@ def test_vision_is_on_only_with_a_sight_that_says_so():
     assert not pointer.vision_on()
     pointer.sight = None
     assert not pointer.vision_on() and not pointer.can_see()
+
+
+# --- fix F7: a Chromium tree still being built (Spotify, Electron) is asked again while it grows ---------------------
+
+SPOTIFY = Win(hwnd=7, pid=8, tid=9, title="Spotify Premium", cls="Chrome_WidgetWin_1", exe="Spotify.exe", aumids=())
+HALF = ROW + [button(3, "Home", (500, 200, 560, 230))]  # past the cold test (> 3 controls); shuffle not built yet
+ENABLE_SHUFFLE = Element(4, "Enable Shuffle for Rain Radio", BUTTON, (600, 200, 640, 230), frozenset({"invoke"}))
+
+
+class GrowingFocus(FakeFocus):
+    """Each snapshot shows the next tree; the last one stays."""
+
+    def __init__(self, *trees):
+        super().__init__(trees[0])
+        self.trees, self.asked = list(trees), 0
+
+    def snapshot(self, hwnd):
+        self.asked += 1
+        self.generation += 1
+        return list(self.trees[min(self.asked, len(self.trees)) - 1])
+
+
+def growing(*trees):
+    focus = GrowingFocus(*trees)
+    pointer = Pointer(focus, ocr_lines=lambda rect: [], monitor_for=lambda hwnd: MON, frame=lambda hwnd: FRAME,
+                      cold_wait=0.0, sleep=lambda s: None)
+    return pointer, focus
+
+
+def test_a_half_built_chromium_tree_is_asked_again_before_the_next_rungs():
+    from nova.actions.ladder import Ladder
+
+    pointer, focus = growing(HALF, HALF + [ENABLE_SHUFFLE])
+    pointer.sight = Eyes()
+    ladder = Ladder()
+    found = pointer.locate(SPOTIFY, "shuffle", "button", ladder=ladder)
+    assert found.target.source == "uia" and found.target.name == ENABLE_SHUFFLE.name
+    assert ladder.done().answered == "uia" and [n for n, _ in ladder.done().ms] == ["uia"]
+    assert focus.asked == 2 and pointer.sight.calls == []  # no OCR, no model, no look
+
+
+def test_a_chromium_tree_that_stopped_growing_is_trusted_after_one_more_ask():
+    pointer, focus = growing(HALF)
+    assert pointer.locate(SPOTIFY, "shuffle").method == "numbers"  # asked again once: it didn't grow
+    pointer.hide()
+    assert focus.asked == 2
+    pointer.locate(SPOTIFY, "shuffle")
+    pointer.hide()
+    assert focus.asked == 3  # settled: the next miss isn't asked twice
+
+
+def test_other_windows_are_never_asked_twice():
+    pointer, focus = growing(HALF, HALF + [ENABLE_SHUFFLE])
+    assert pointer.locate(WIN, "shuffle").method == "numbers"
+    pointer.hide()
+    assert focus.asked == 1
+
+
+# --- fix F7: what is under the look's point, when UI Automation's answer is the whole window ----------------------
+
+PANE = 50033
+WHOLE = Element(-1, "", PANE, (0, 0, 2000, 1200), frozenset())  # Chromium / Electron: every point is the window
+
+
+def test_a_pane_under_the_point_is_read_from_the_tree_already_taken():
+    repeat = button(3, "Enable repeat", (480, 380, 520, 420))
+    pointer, focus, _, _ = seeing(at=WHOLE, elements=ROW + [repeat])
+    found = pointer.locate(WIN, "the repeat song button")
+    assert found.target.source == "vision" and found.target.name == "Enable repeat"
+    assert found.target.box.centre == (500, 400) and focus.asked == [(500, 400)]
+
+
+def test_a_password_field_in_the_tree_under_the_point_is_never_clicked():
+    secret = Element(3, "", EDIT, (480, 380, 520, 420), frozenset({"focusable"}), secret=True)
+    pointer, _, _, _ = seeing(at=WHOLE, elements=ROW + [secret])
+    assert pointer.locate(WIN, "shuffle").method == "numbers"
+    pointer.hide()
+
+
+def test_a_window_ui_automation_cant_read_is_clicked_where_the_look_points():
+    # WhatsApp's tree is empty: numbers there are only a grid, so the point is the answer, named with his words
+    for at in (None, WHOLE):
+        pointer, _, _, _ = seeing(at=at, elements=[])
+        found = pointer.locate(WIN, "the settings gear")
+        assert found.target.source == "vision" and found.target.box.centre == (500, 400)
+        assert found.target.name == pointer.sight.calls[0][0] == "the settings gear"
+    secret = Element(-1, "", EDIT, (480, 380, 520, 420), frozenset({"focusable"}), secret=True)
+    pointer, _, _, _ = seeing(at=secret, elements=[])  # a password field it can tell: never
+    assert getattr(pointer.locate(WIN, "the settings gear"), "target", None) is None
+    pointer.hide()

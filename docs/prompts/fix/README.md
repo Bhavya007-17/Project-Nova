@@ -32,7 +32,7 @@ His choices above are in his own settings file, not in git:
 | `F4b-one-command.md` | **Done** (PR #42; its demo runs in F7): sessions off, his call after F4: the island stayed up and showed everything said in the room | 5 min of music and talk with no words on the island; "Nova, open Notepad and type hi" is one command; a run of commands needs the name once |
 | `F5-gate.md` | **Closed** (PR #43; live runs moved to F7, his call): stages merged without their live demo | 30-min soak + live script + docs + a stable tag |
 | `F6-eyes.md` | **Done** (PR #44; its demo runs in F7): things on screen with no name to click; vision on below the bar, his call | "click the shuffle button", "where's the settings gear?" |
-| `F7-live-runs.md` | **Next:** the live runs F4b, F5 and F6 merged without; fix only what they break; tag `stable-2026-12` | F6's demo, F4b's demo, F5's live script, the 30-min soak, `nova latency --check` green |
+| `F7-live-runs.md` | **Paused** (2026-12-11, his call, after its first runs found 4 faults, fixed on `fix/f7-live-runs`): the live runs F4b, F5 and F6 merged without; fix only what they break; tag `stable-2026-12` | F6's demo, F4b's demo, F5's live script, the 30-min soak, `nova latency --check` green |
 
 F1 → F6 are merged; F7 is the last stage of the track.
 

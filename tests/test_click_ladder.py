@@ -210,37 +210,48 @@ def test_the_click_lands_on_what_chrome_ui_found(monkeypatch):
 PLAY = button(-1, "Play", (480, 380, 520, 420))
 
 
-def test_vision_answers_after_the_model_found_no_row(monkeypatch):
-    hands, _, _ = ladder(monkeypatch, at=PLAY, point=(500, 500))
+def test_vision_answers_before_the_model_reads_the_page_rows(monkeypatch):  # fix F7: vision right after the names
+    hands, _, _ = ladder(monkeypatch, at=PLAY, point=(500, 500), answer=(3, 0.9))
     resolved = hands.resolve(Step("ui_click", {"name": "the round play icon"}), None)
     assert resolved.action == "ui_click" and resolved.get("label") == "Play"  # risk.py reads the control's own name
-    assert rungs(hands) == ("vision", ["page", "chrome_ui", "model", "vision"])
-    assert hands.pointer.sight.calls == ["the round play icon"]
+    assert rungs(hands) == ("vision", ["page", "chrome_ui", "vision"])
+    assert hands.pointer.sight.calls == ["the round play icon"] and hands.page_meaning.calls == []
 
 
 def test_a_page_click_that_misses_reaches_vision_too(monkeypatch):
     hands, _, _ = ladder(monkeypatch, at=PLAY, point=(500, 500))
     resolved = hands.resolve(step("page_click", description="the chill music"), None)
-    assert resolved.action == "ui_click" and rungs(hands) == ("vision", ["page", "model", "vision"])
+    assert resolved.action == "ui_click" and rungs(hands) == ("vision", ["page", "vision"])
 
 
-def test_a_name_on_the_page_or_a_model_answer_never_looks(monkeypatch):
+def test_a_name_on_the_page_never_looks_and_the_model_follows_a_look_that_found_nothing(monkeypatch):
     hands, _, _ = ladder(monkeypatch, at=PLAY, point=(500, 500))
     hands.resolve(Step("ui_click", {"name": "forty hours"}), None)
-    hands, _, _ = ladder(monkeypatch, at=PLAY, point=(500, 500), answer=(3, 0.9))
-    hands.resolve(Step("ui_click", {"name": "the email preferences"}), None)
     assert hands.pointer.sight.calls == []
+    hands, _, _ = ladder(monkeypatch, at=None, point=(500, 500), answer=(3, 0.9))
+    assert hands.resolve(Step("ui_click", {"name": "the email preferences"}), None).get("label") == "Manage newsletter"
+    assert rungs(hands) == ("model", ["page", "chrome_ui", "vision", "model"])
 
 
 def test_vision_on_nothing_clickable_puts_numbers_up(monkeypatch):
     hands, _, _ = ladder(monkeypatch, at=None, point=(500, 500))
     assert hands.resolve(Step("ui_click", {"name": "the round play icon"}), None).method == "numbers"
-    assert rungs(hands) == ("numbers", ["page", "chrome_ui", "model", "vision", "numbers"])
+    assert rungs(hands) == ("numbers", ["page", "chrome_ui", "vision", "model", "numbers"])
     hands.pointer.hide()
 
 
-def test_other_windows_reach_vision_after_meaning(monkeypatch):
+def test_vision_never_clicks_chromes_own_controls(monkeypatch):  # fix F7: a look clicked Chrome's Gemini button
+    hands, _, _ = ladder(monkeypatch, at=UIA[1], point=(65, 31))  # (65, 25) px: New Tab, above the page
+    assert hands.resolve(Step("ui_click", {"name": "the round play icon"}), None).method == "numbers"
+    assert rungs(hands) == ("numbers", ["page", "chrome_ui", "vision", "model", "numbers"])
+    hands.pointer.hide()
+    hands, _, _ = ladder(monkeypatch, at=UIA[1], point=(65, 31))
+    assert hands.resolve(step("page_click", description="the chill music"), None).method == "numbers"
+    hands.pointer.hide()
+
+
+def test_other_windows_reach_vision_right_after_the_names(monkeypatch):
     hands, _, _ = ladder(monkeypatch, win=NOTEPAD, front=False, at=PLAY, point=(500, 500),
                          uia=[button(1, "Save", (10, 10, 50, 40))])
     assert hands.resolve(Step("ui_click", {"name": "the round play icon"}), None).get("label") == "Play"
-    assert rungs(hands) == ("vision", ["uia", "ocr", "vision"])
+    assert rungs(hands) == ("vision", ["uia", "vision"])

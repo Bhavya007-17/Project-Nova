@@ -246,6 +246,16 @@ memories aren't shared, this file is.
   look (next plan's prompt_n ~510, not the whole prefix).
 - **Python's `open()` on Windows defaults to cp1252:** the repo's files are UTF-8 with CRLF, so scripts that edit
   them must pass `encoding="utf-8"` and keep the newlines.
+- **UI Automation's element-at-point is no use in Chromium windows** (Spotify, Electron apps, Chrome; live, fix F7):
+  `ElementFromPoint` answers the whole-window pane (0,0,2880,1798) even at a button's exact centre, and in Chrome
+  never the snapshot's element. Read the control under a point from the window's own snapshot (`Pointer._under`).
+- **A Chromium window's tree arrives in pieces:** a snapshot past the cold test held 4 controls in Spotify, the next
+  one 159. Ask once more on a miss (`Pointer._grown`); a window that didn't grow is trusted after that.
+- **WhatsApp (WinUI + WebView2) gives UI Automation nothing:** the top-level read times out (5 s) and its WebView2
+  child (`Chrome_WidgetWin_0`) reads empty in ~100 ms. Only vision or the grid reach it.
+- **Live accuracy (2026-12-11, 2880 px screen):** 6/11 Spotify icons at 1024 px, 9/11 at 1536 px (2–8 s a look on
+  battery); "repeat" points at shuffle at both sizes. On battery a look takes 1.2–2.1 s and the rung 1.9–2.5 s,
+  over its 1.5 s budget.
 
 ## Control anything (07c)
 - **Chromium builds its accessibility tree only when asked.** The first UIA snapshot of a Claude / Chrome / VS Code
@@ -429,6 +439,8 @@ memories aren't shared, this file is.
 - Editors drop Ctrl+V when another process has the clipboard open: probe it (`_clipboard_free()`, ≤ 150 ms) before
   pasting. Don't auto-retry (a busy app may still process the first paste → double text).
 - UIA TextPattern works on raw `RICHEDIT50W`, **not** on WinForms TextBox — don't test text features with WinForms.
+- **How he ends it (said live, fix F7):** "Stop dictation mode.", "End session." and a bare "Stop." were all typed
+  until F7 made them stop phrases. He calls it "dictation mode"; any stop phrase may carry "mode".
 - Google Docs draws on a canvas: only `.kix-cursor` / `.kix-appview-editor` are readable, so no text-before-cursor
   context and no in-place LLM fixes there.
 - Test dictation without a mic: SAPI TTS to a 16 kHz WAV (`<break time="1300ms"/>` between sentences) + `WavFeed`

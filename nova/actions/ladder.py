@@ -2,9 +2,9 @@
 and ``nova latency``.
 
 Chrome in front: page (the page map) -> chrome_ui (Chrome's own controls through UI Automation, never the page) ->
-model (Tier 1 picks from the page rows) -> vision -> numbers. An empty or blocked page map: the other windows' ladder,
-uia -> ocr -> meaning -> vision -> numbers (or grid). Vision (fix F6) runs only when nothing was named like it and the
-model is loaded on the GPU.
+vision -> model (Tier 1 picks from the page rows) -> numbers. An empty or blocked page map: the other windows' ladder,
+uia -> vision -> ocr -> meaning -> numbers (or grid). Vision (fix F6; right after the names since fix F7) runs only
+when nothing was named like it and the model is loaded on the GPU.
 """
 
 from __future__ import annotations
