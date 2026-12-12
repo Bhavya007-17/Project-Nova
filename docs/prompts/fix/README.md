@@ -33,8 +33,9 @@ His choices above are in his own settings file, not in git:
 | `F5-gate.md` | **Closed** (PR #43; live runs moved to F7, his call): stages merged without their live demo | 30-min soak + live script + docs + a stable tag |
 | `F6-eyes.md` | **Done** (PR #44; its demo runs in F7): things on screen with no name to click; vision on below the bar, his call | "click the shuffle button", "where's the settings gear?" |
 | `F7-live-runs.md` | **Paused** (2026-12-11, his call, after its first runs found 4 faults, fixed on `fix/f7-live-runs`): the live runs F4b, F5 and F6 merged without; fix only what they break; tag `stable-2026-12` | F6's demo, F4b's demo, F5's live script, the 30-min soak, `nova latency --check` green |
+| `F8-see-any-app.md` | **Next** (his call, 2026-12-11, before F7's runs resume): vision's points are wrong too often in his apps; pick zoom, marks (a local icon finder) or both by bench; local only; the layer shows only while Nova acts | Icon clicks in the apps he names, Spotify repeat, WhatsApp icons |
 
-F1 → F6 are merged; F7 is the last stage of the track.
+F1 → F6 are merged. F8 runs next, then the rest of F7's runs and the tag.
 
 **After the track:** the main track resumes (`docs/prompts/README.md`). 07f (dictation context) and 09b (integrations) were added on 2026-12-02. Both wait for the `stable-2026-12` tag (F7). The dormant talk code goes in a cleanup stage about a week after F4b.
 
