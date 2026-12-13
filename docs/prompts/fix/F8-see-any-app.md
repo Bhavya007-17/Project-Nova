@@ -4,6 +4,8 @@
 **Goal:** Nova finds and clicks the right icon in any app on his laptop, including apps where Windows lists no controls, all on the laptop. Show it only while Nova acts.
 **Branch:** `fix/f8-see-any-app` from `origin/main` once #46 is merged.
 
+**Status (2026-12-13): closed without a new vision approach, his call after the bench.** Zoom (A), marks on `icon_detect_v3`'s boxes (B) and snapping the point to a box (C) all missed the bar with qwen3.5:4b; the table is in DEPS "Vision inside the rung (fix F8)". Shipped instead, ahead of vision: the names rung reads icons the way he says them (state words like "Enable" don't count, icon looks map to control names, `config/icon_words.yaml`), and the model can no longer put Nova to sleep (a bare "stop" in a follow-up did, and always-listening looked broken). Not built: `--approach` in `nova bench-vision` (the probes ran as scratch scripts), detector tags for "show numbers". WhatsApp still reads 0 controls: vision or the grid.
+
 ## Why this stage exists
 F7's first live runs (2026-12-11) made vision click at all: UI Automation answers "the whole window" at every point in Chromium/Electron apps, so every point used to be refused. Since F7 the control under the point comes from the window's own snapshot, and vision runs right after the name rungs miss. **His verdict after trying other apps: "it's clearly not able to see anything."** The points are wrong too often. F6's bench said the same: 67.5 % at 1024 px, Spotify icons 2–3/7, Chrome's toolbar 0–1/3.
 

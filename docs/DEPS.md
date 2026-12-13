@@ -105,6 +105,35 @@ One line each: what, version, why. Ask before adding anything over ~50 MB or a n
 - C (`qwen3.5:9b` + projector in place of the 4B) is not on the laptop and does not fit: 9B weights plus the ~0.9 GB projector come to about 6.5 GB or more, against ~5.9 GB usable (8 GB card, ~1.3 GB taken by the desktop, `headroom_gb` 1.0). That is an estimate; it was not downloaded.
 - Verdict (F6 rule: the first of A, B, C with >= 85 % and p95 <= 1.5 s): none passes. On 2026-12-11 he chose to turn vision on anyway, accepting about 75 %, so A ships at 1024 px, on by default (`llm.vision: true`, `eyes.LONG_SIDE` 1024; 1280 px breaks the 1.5 s budget). Why A and not B: step 1c only looks when steps 1-1b found no row, which mostly means a control with no UIA name. On those 13, A at 1024 and B at its best both hit 8. B's higher total comes from named controls that the UIA rungs click before vision looks. A is one model with its projector: no second server, and ~1.4 GB less VRAM than the planner plus MAI-UI-2B. The cost: the projector loads with the planner every time (~0.9 GB), and about a third of looks point at the wrong spot, so the ring, the UIA check at the point, the password rule and the risk check all stay. The MAI-UI files were deleted from `models/mai-ui-2b/` afterwards (1.55 GB back); re-download them only to bench again.
 
+## Vision inside the rung (fix F8; nothing new ships)
+- Bench 2026-12-13, plugged in, RTX laptop GPU, the same 40 pictures, novaw stopped (marks: asked of novaw's running server). Bar unchanged: >= 85 % hits, <= 2 % wrong clicks, p95 <= 1.5 s.
+
+  | approach (qwen3.5:4b's projector) | hits | p50 ms | p95 ms | verdict |
+  |---|---|---|---|---|
+  | direct, 1024 px (the rung as it is) | 27/40 (67.5 %) | 882 | 1018 | fail (hits) |
+  | direct, 1280 px | 28/40 (70 %) | 1066 | 1284 | fail (hits) |
+  | direct, 1536 px | 28/40 (70 %) | 1351 | 1658 | fail (hits, p95) |
+  | A zoom: 1024 look, then a 320 logical px crop at full resolution | 26/40 | 1422 | 1647 | fail |
+  | A zoom, 480 px crop | 26/40 | 1714 | 2030 | fail |
+  | A zoom, 640 px crop | 26/40 | 1837 | 2273 | fail |
+  | B marks: detector boxes (conf >= 0.15, median 89 a window), outline + number | 11/40 | 623 + finder | 714 + finder | fail |
+  | B marks, number tag only | 7/40 | 625 + finder | 727 + finder | fail |
+  | C snap: the 1280 px point moved to the finder's box under or next to it | 26–29/40 | | | fail |
+
+- **The finder:** `icon_detect_v3` from `microsoft/OmniParser-v2.0` (MIT, `LICENSE` beside it; YOLO, TorchScript `model.pt` 281,182,680 bytes, sha256 `11c6cbb77f22569fab22d86c76407a83ec81ab89dbfe28279854822d6e3fb00c`). It needs torch to load, so it was exported once to ONNX (232 MB) in a throwaway torch env, outside Nova's venv. The older `icon_detect` is AGPL: not used. onnxruntime 1.31.1 CPU, a hit when a box holds the truth box's centre (his click if no box):
+
+  | input side | p50 ms | max ms | found, conf >= 0.05 | >= 0.15 | >= 0.3 | boxes at 0.15 |
+  |---|---|---|---|---|---|---|
+  | 640 | 378 | 2264 | 36/40 | 29/40 | 20/40 | 55 |
+  | 800 | 768 | 2913 | 38/40 | 36/40 | 28/40 | 72 |
+  | 1024 | 1877 | 5199 | 39/40 | 38/40 | 24/40 | 88 |
+  | 1280 | 4335 | 6344 | 38/40 | 34/40 | 23/40 | 82 |
+
+  The CPU times were taken while another job loaded the CPU: upper bounds.
+- VRAM with model + projector 3.64 GB (the governor counts 3.96); 3.41 GB stayed free with Chrome, Spotify and WhatsApp open. Ready + first look after a start 5.9 s (the look 1.4 s).
+- **Why nothing passed:** of the 13 direct misses at 1024 px, 7 land 450–1800 logical px away (the model didn't know the icon) and 6 land 33–44 px off (the next control over). A zoomed second look can't fix the first kind; snapping moves the second kind to a wrong box as often as to the right one; and with ~90 numbers on a window the 4B mostly reads the wrong one, though the finder boxes almost every target.
+- **Verdict:** none passes. On 2026-12-13 he chose to close F8 without a new approach: the vision rung stays as F6 left it. What F8 ships is upstream of vision: the names rung reads icons the way he says them (`config/icon_words.yaml`, SPEC §8.1), so in apps that name their controls the click never reaches vision. The finder files stay in `models/omniparser/icon_detect_v3/` (git-ignored, unused) until he says to delete them.
+
 ## Outside Python (already on this laptop)
 - **uv** ≥ 0.12 recommended — 0.11 makes venvs whose `pythonw.exe` is a console exe (uv #19226); `nova doctor` checks this. The first `uv` on PATH here is a pip install (Python 3.11 Scripts); a second 0.11.19 sits in `~/.local/bin`.
 - **Ollama** 0.30.10–0.40.19 — model store and fallback LLM runtime (Stage 05). Since fix F1 Nova reads the store from disk and needs neither the app nor `ollama serve` running. Only local tags are allowed; `*-cloud` tags never.
