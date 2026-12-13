@@ -121,6 +121,44 @@ def test_rank_nothing():
     assert rank("print", [t("Save", 0, 0)]) == []
 
 
+# fix F8: his words vs the names apps give their controls (made-up names in the shape his live apps read)
+PLAYER = [t("Enable repeat", 1600, 1640, role="checkbox"), t("On Repeat Playlist", 24, 950),
+          t("On Repeat", 1960, 180, role="hyperlink"), t("Disable Shuffle for On Repeat", 1210, 1640),
+          t("What's New", 2290, 30), t("Add to Liked Songs", 900, 1640), t("Mute", 2430, 1670),
+          t("Queue", 2290, 1670), t("Settings", 0, 0)]
+TOOLBAR = [t("Reload", 100, 10), t("Bookmark this tab", 1500, 10), t("Bookmarks", 1600, 60),
+           t("Extensions", 1700, 10), t("Tab search", 1800, 10)]
+
+
+def test_state_words_in_a_toggle_name_dont_hide_it():
+    assert name_score("repeat", "Enable repeat") == 4
+    assert name_score("shuffle", "Disable Shuffle for On Repeat") == 3
+    assert name_score("side panel", "Show side panel") == 4
+    assert name_score("show", "Show") == 4  # a name that is only a state word stays itself
+    assert name_score("repeat", "Turn off repeat") == 4
+    assert [x.name for x in rank("the repeat button", PLAYER)] == ["Enable repeat"]
+
+
+def test_icon_words_find_the_named_control():
+    assert [x.name for x in rank("the bell", PLAYER)] == ["What's New"]
+    assert [x.name for x in rank("the heart", PLAYER)] == ["Add to Liked Songs"]
+    assert [x.name for x in rank("the speaker icon", PLAYER)] == ["Mute"]
+    assert [x.name for x in rank("the gear", PLAYER)] == ["Settings"]
+    assert [x.name for x in rank("puzzle piece", TOOLBAR)] == ["Extensions"]
+
+
+def test_icon_words_rank_below_the_words_themselves():
+    assert name_score("gear", "Settings") == 3  # one tier under a real exact name
+    named = [t("Star", 0, 0), *TOOLBAR]
+    assert [x.name for x in rank("star", named)] == ["Star"]
+    assert [x.name for x in rank("queue", PLAYER)] == ["Queue"]
+
+
+def test_icon_words_that_fit_several_controls_stay_ambiguous():
+    assert {x.name for x in rank("the star", TOOLBAR)} == {"Bookmark this tab", "Bookmarks"}
+    assert rank("the bell", TOOLBAR) == []  # nothing like it: vision's turn
+
+
 def test_dont_save_matches_dialog_button():
     found = rank("don't save", [t("Save", 0, 0), t("Don't save", 100, 0), t("Cancel", 200, 0)])
     assert [f.name for f in found] == ["Don't save"]
