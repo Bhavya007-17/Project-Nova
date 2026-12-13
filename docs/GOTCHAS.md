@@ -39,6 +39,9 @@ memories aren't shared, this file is.
 - **Name mishearings are normal:** "Chrome" → "foam"/"home", "Claude" → "Claire", "close the tab" → "clothes the stab".
   Tier 0 offers sound-alikes only for names in `config/aliases.yaml` and *asks* in keyed sessions; always-listening
   stays strict and ignores them. Never "fix" this with phrase lists.
+- **Never let the model put Nova to sleep** (live, 2026-12-13): a bare "stop" in the follow-up window came back from
+  Tier 1 as `listening{sleep}`, and asleep drops every command without the name until "wake", so always-listening
+  looked broken for the rest of the day. Only Tier 0's own phrases ("stop listening", "go to sleep") sleep now.
 - **Live mic tests transcribe whoever is talking nearby** into the console and `logs/traces.jsonl`
   (`logs.transcripts: true` by default). Prefer `nova listen --wav <file>` / `nova bench-stt --live N`; if you must use
   the live mic, don't print transcripts and delete the trace lines your test created.
@@ -256,6 +259,22 @@ memories aren't shared, this file is.
 - **Live accuracy (2026-12-11, 2880 px screen):** 6/11 Spotify icons at 1024 px, 9/11 at 1536 px (2–8 s a look on
   battery); "repeat" points at shuffle at both sizes. On battery a look takes 1.2–2.1 s and the rung 1.9–2.5 s,
   over its 1.5 s budget.
+
+### Seeing icons (fix F8)
+- **Names first is the real fix for named apps:** Spotify calls repeat "Enable repeat" (a checkbox) and its bell
+  "What's New"; Chrome's puzzle piece is "Extensions" and its kebab menu is named after the browser. The names rung
+  missed them on the words he uses, not on the tree. State words and icon looks are seed data in
+  `config/icon_words.yaml`; keep "menu" out of the dots aliases ("three dots" then hit Chrome's "Menu containing
+  hidden bookmarks").
+- **Zoom doesn't help qwen3.5:4b:** a second look at a full-resolution crop around the first point scored 26/40
+  against 27/40 for one look, at 1.4–1.8 s p50. Its misses are either 450–1800 logical px off (it didn't know the
+  icon) or 33–44 px off (the next control over); a crop fixes neither.
+- **Numbered marks need a stronger model than the 4B:** OmniParser's `icon_detect_v3` boxes almost every target
+  (39/40), but with ~90 tags on a window the 4B names the right one 7–11 times in 40.
+- **`icon_detect_v3` is TorchScript only:** loading it needs torch; ONNX export needs torch once
+  (`torch.onnx.export`, opset 17, `dynamo=False`). Per stride (8, 16, 32) it gives a class-logit map and an l-t-r-b
+  map in grid units × stride; sigmoid, decode, then NMS (IoU 0.45). The older `icon_detect` is AGPL.
+- **A minimized Electron window reads 0 UIA elements** (Spotify, `IsIconic`): probe its names while it's open.
 
 ## Control anything (07c)
 - **Chromium builds its accessibility tree only when asked.** The first UIA snapshot of a Claude / Chrome / VS Code

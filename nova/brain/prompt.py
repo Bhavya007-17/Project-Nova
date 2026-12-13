@@ -68,7 +68,7 @@ STEP_SCHEMAS = (
     _step("canvas_item_text", item=_TEXT),
     _step("dictation", op=_enum(("start", "stop", "paste"))),
     _step("docs_new"),
-    _step("listening", op=_enum(("sleep", "wake", "end_session"))),
+    _step("listening", op=_enum(("wake", "end_session"))),  # sleep: Tier 0's own phrases only (fix F8)
     _step("ui_click", ("element", "button", "count"), name=_TEXT, element={"type": "integer"}, button=_enum(BUTTONS),
           count={"type": "integer"}),
     _step("numbers", ("scope",), op=_enum(NUMBERS_OPS), scope=_enum(SCOPES)),
@@ -132,7 +132,7 @@ canvas_open_item{item}: open one assignment, quiz or discussion on Canvas. item:
 canvas_item_text{item}: what an assignment on Canvas says (its instructions)
 dictation{op}: start | stop | paste (type his last dictation again)
 docs_new{}: a new blank Google Doc, only when he names a Google Doc or Docs; what he wants written in it: a type_text step after it
-listening{op}: sleep (you stop listening) | wake | end_session (he's done talking to you: "that's all", "we're done")
+listening{op}: wake | end_session (he's done talking to you: "that's all", "we're done")
 ui_click{name,element,button,count}: click a button, link, file, folder or menu item by its name, in any app. element: its number in "ui", if listed. button: right | middle | hover (point at it). count: 2 to double-click
 numbers{op,scope}: numbered tags on what he can click: show | hide | more (smaller things too). scope: here (this window) | everywhere (the screen)
 grid{scope}: a numbered grid, to point anywhere

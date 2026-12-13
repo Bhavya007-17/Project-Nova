@@ -9,8 +9,11 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
+from functools import cache
 
-from .. import spoken
+import yaml
+
+from .. import paths, spoken
 
 MAX_TAGS = 99
 MIN_LOGICAL_PX = 8
@@ -115,11 +118,46 @@ def name_key(text: str) -> str:
     return spoken.key(normalize(text))
 
 
+@dataclass(frozen=True)
+class _ControlWords:
+    toggles: tuple[str, ...]  # longest first
+    icons: dict[str, tuple[str, ...]]
+
+
+@cache
+def _control_words() -> _ControlWords:
+    """config/icon_words.yaml (fix F8), as name keys."""
+    data = yaml.safe_load(paths.ICON_WORDS.read_text(encoding="utf-8")) or {}
+    toggles = sorted((name_key(word) for word in data.get("toggles") or ()), key=len, reverse=True)
+    icons = {name_key(look): tuple(name_key(word) for word in words)
+             for look, words in (data.get("icons") or {}).items()}
+    return _ControlWords(tuple(w for w in toggles if w), icons)
+
+
+def _unstated(n: str) -> str:
+    """A toggle's name without the state word in front ("enable repeat" -> "repeat"); a name that is only the word
+    stays itself."""
+    for word in _control_words().toggles:
+        if n.startswith(word + " "):
+            return n[len(word) + 1:]
+    return n
+
+
 def name_score(query: str, name: str) -> int:
-    """4 exact, 3 starts with, 2 whole words, 1 contains, 0 no match (both sides normalized, numbers as digits)."""
+    """4 exact, 3 starts with, 2 whole words, 1 contains, 0 no match (both sides normalized, numbers as digits).
+    Fix F8: a toggle's name counts without its state word ("Enable repeat" is exactly "repeat"), and an icon's look
+    ("the bell", "puzzle piece") counts the words such controls are named with, one tier lower."""
     q, n = name_key(query), name_key(name)
     if not q or not n:
         return 0
+    names = (n, bare) if (bare := _unstated(n)) != n else (n,)
+    best = max(_score(q, each) for each in names)
+    for word in _control_words().icons.get(q, ()):
+        best = max(best, *(_score(word, each) - 1 for each in names))
+    return best
+
+
+def _score(q: str, n: str) -> int:
     if n == q:
         return 4
     if n.startswith(q + " ") or n.startswith(q):
