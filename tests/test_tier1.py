@@ -103,6 +103,15 @@ def test_request_carries_before():
     assert "before" not in prompt.request("x", front=None, open_apps=(), tab=None, apps=(), before=())
 
 
+def test_the_model_can_never_put_nova_to_sleep():
+    """Fix F8 (live 2026-12-13): a bare "stop" in a follow-up came back from the model as listening sleep, and Nova
+    ignored every plain command after it. Only Tier 0's own phrases ("stop listening", "go to sleep") sleep."""
+    listening = next(s for s in prompt.STEP_SCHEMAS if s["properties"]["action"]["const"] == "listening")
+    assert "sleep" not in listening["properties"]["op"]["enum"]
+    assert "sleep" not in next(line for line in prompt.prefix(CATALOG.aliases)[0]["content"].splitlines()
+                               if line.startswith("listening{"))
+
+
 def test_schema_listening_has_end_session():
     listening = next(s for s in prompt.STEP_SCHEMAS if s["properties"]["action"]["const"] == "listening")
     assert "end_session" in listening["properties"]["op"]["enum"]
